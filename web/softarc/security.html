@@ -20,11 +20,12 @@
 
         .security-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            grid-template-columns: 1fr;         /* stacked vertically */
+            grid-auto-rows: minmax(0, 1fr);     /* share the height equally */
             gap: 8px;
             padding: 10px 30px 10px 70px;
             height: 100vh;
-            align-content: center;
+            justify-items: center;
         }
 
         .camera-feed {
@@ -33,6 +34,8 @@
             overflow: hidden;
             background: #111;
             aspect-ratio: 16 / 9;
+            height: 100%;                       /* fill the row, width follows */
+            max-width: 100%;
         }
 
         .camera-feed img {
