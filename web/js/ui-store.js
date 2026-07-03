@@ -332,6 +332,7 @@ class UIStore {
 
             // Rebuild menu items from router response
             const newItems = [];
+            window.VolumeRingRoutes?.clear();
             for (const item of data.items) {
                 const path = `menu/${item.id}`;
 
@@ -343,6 +344,14 @@ class UIStore {
                         content: `<div id="${containerId}" class="webpage-container" style="position:absolute;top:0;left:0;width:100%;height:100%;"></div>`,
                         _webpage: { iframeId: `preload-webpage-${item.id}`, containerId, url: item.url }
                     };
+                    // Webpage pages can opt in to receiving wheel/button/ring
+                    // input via menu config flags (iframe_input, volume_ring)
+                    if (item.iframe_input) {
+                        window.IframeMessenger?.registerIframe(path, `preload-webpage-${item.id}`);
+                    }
+                    if (item.volume_ring) {
+                        (window.VolumeRingRoutes = window.VolumeRingRoutes || new Set()).add(path);
+                    }
                     newItems.push({ title: item.title, path });
                 }
                 // Dynamic sources: always register view from preset (even if menu item already exists)

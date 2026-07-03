@@ -658,10 +658,17 @@ class EventRouter:
             entry_cfg = entry.get("config", {})
             if "url" in entry_cfg:
                 # Webpage item — embedded iframe
-                items.append({
+                item = {
                     "id": entry_id, "title": entry["title"],
                     "type": "webpage", "url": entry_cfg["url"],
-                })
+                }
+                # Optional input-routing flags (see softarc/volume.html):
+                # iframe_input – forward wheel/buttons into the iframe
+                # volume_ring  – forward volume ring events into the iframe
+                for flag in ("iframe_input", "volume_ring"):
+                    if entry_cfg.get(flag):
+                        item[flag] = True
+                items.append(item)
             elif entry_id in STATIC_VIEWS:
                 items.append({"id": entry_id, "title": entry["title"]})
             else:

@@ -298,6 +298,15 @@ function updateVolumeArc(volume) {
 function handleVolumeEvent(uiStore, data) {
     if (!uiStore) return;
 
+    // Multi-room volume page: forward ring events into the iframe, which
+    // adjusts the selected room's snapclient instead of the local output
+    const ringPage = uiStore.currentRoute || '';
+    if (window.VolumeRingRoutes?.has(ringPage) &&
+        window.IframeMessenger?.routeHasIframe(ringPage)) {
+        window.IframeMessenger.sendToRoute(ringPage, 'volume', { data });
+        return;
+    }
+
     const speed = data.speed || 10;
     const direction = data.direction === 'clock' ? 1 : -1;
 

@@ -41,6 +41,7 @@ configure_audio() {
     local VOLUME_ZONE=""
     local VOLUME_INPUT=""
     local VOLUME_MIXER_PORT=""
+    local VOLUME_SNAP_CLIENT=""
 
     # Determine default choice based on current config
     local default_vol_choice="1"
@@ -53,6 +54,7 @@ configure_audio() {
         echo "  5) HDMI        - HDMI audio output (ALSA software volume)"
         echo "  6) S/PDIF      - S/PDIF HAT output (ALSA software volume)"
         echo "  7) RCA         - RCA analog output (no volume control)"
+        echo "  8) Snapcast    - Multi-room via snapserver (ALSA loopback capture)"
         echo ""
 
         case "$current_vol_type" in
@@ -63,10 +65,11 @@ configure_audio() {
             hdmi)      default_vol_choice="5" ;;
             spdif)     default_vol_choice="6" ;;
             rca)       default_vol_choice="7" ;;
+            snapcast)  default_vol_choice="8" ;;
         esac
 
         while true; do
-            read -p "Select volume control [1-7, default $default_vol_choice]: " VOLUME_CHOICE
+            read -p "Select volume control [1-8, default $default_vol_choice]: " VOLUME_CHOICE
             VOLUME_CHOICE="${VOLUME_CHOICE:-$default_vol_choice}"
             case "$VOLUME_CHOICE" in
                 1) VOLUME_TYPE="sonos"; break ;;
@@ -76,7 +79,8 @@ configure_audio() {
                 5) VOLUME_TYPE="hdmi"; break ;;
                 6) VOLUME_TYPE="spdif"; break ;;
                 7) VOLUME_TYPE="rca"; break ;;
-                *) echo "Invalid selection. Please enter 1-7." ;;
+                8) VOLUME_TYPE="snapcast"; break ;;
+                *) echo "Invalid selection. Please enter 1-8." ;;
             esac
         done
     elif [[ "$player_type" == "bluesound" ]]; then
@@ -87,6 +91,7 @@ configure_audio() {
         echo "  5) HDMI        - HDMI audio output (ALSA software volume)"
         echo "  6) S/PDIF      - S/PDIF HAT output (ALSA software volume)"
         echo "  7) RCA         - RCA analog output (no volume control)"
+        echo "  8) Snapcast    - Multi-room via snapserver (ALSA loopback capture)"
         echo ""
 
         case "$current_vol_type" in
@@ -97,10 +102,11 @@ configure_audio() {
             hdmi)      default_vol_choice="5" ;;
             spdif)     default_vol_choice="6" ;;
             rca)       default_vol_choice="7" ;;
+            snapcast)  default_vol_choice="8" ;;
         esac
 
         while true; do
-            read -p "Select volume control [1-7, default $default_vol_choice]: " VOLUME_CHOICE
+            read -p "Select volume control [1-8, default $default_vol_choice]: " VOLUME_CHOICE
             VOLUME_CHOICE="${VOLUME_CHOICE:-$default_vol_choice}"
             case "$VOLUME_CHOICE" in
                 1) VOLUME_TYPE="bluesound"; break ;;
@@ -110,7 +116,8 @@ configure_audio() {
                 5) VOLUME_TYPE="hdmi"; break ;;
                 6) VOLUME_TYPE="spdif"; break ;;
                 7) VOLUME_TYPE="rca"; break ;;
-                *) echo "Invalid selection. Please enter 1-7." ;;
+                8) VOLUME_TYPE="snapcast"; break ;;
+                *) echo "Invalid selection. Please enter 1-8." ;;
             esac
         done
     else
@@ -120,6 +127,7 @@ configure_audio() {
         echo "  4) HDMI        - HDMI audio output (ALSA software volume)"
         echo "  5) S/PDIF      - S/PDIF HAT output (ALSA software volume)"
         echo "  6) RCA         - RCA analog output (no volume control)"
+        echo "  7) Snapcast    - Multi-room via snapserver (ALSA loopback capture)"
         echo ""
 
         case "$current_vol_type" in
@@ -129,10 +137,11 @@ configure_audio() {
             hdmi)      default_vol_choice="4" ;;
             spdif)     default_vol_choice="5" ;;
             rca)       default_vol_choice="6" ;;
+            snapcast)  default_vol_choice="7" ;;
         esac
 
         while true; do
-            read -p "Select volume control [1-6, default $default_vol_choice]: " VOLUME_CHOICE
+            read -p "Select volume control [1-7, default $default_vol_choice]: " VOLUME_CHOICE
             VOLUME_CHOICE="${VOLUME_CHOICE:-$default_vol_choice}"
             case "$VOLUME_CHOICE" in
                 1) VOLUME_TYPE="powerlink"; break ;;
@@ -141,7 +150,8 @@ configure_audio() {
                 4) VOLUME_TYPE="hdmi"; break ;;
                 5) VOLUME_TYPE="spdif"; break ;;
                 6) VOLUME_TYPE="rca"; break ;;
-                *) echo "Invalid selection. Please enter 1-6." ;;
+                7) VOLUME_TYPE="snapcast"; break ;;
+                *) echo "Invalid selection. Please enter 1-7." ;;
             esac
         done
     fi
@@ -177,6 +187,16 @@ configure_audio() {
         hdmi|spdif|rca)
             VOLUME_HOST=""
             ;;
+        snapcast)
+            local DEFAULT_SNAP_HOST="${current_vol_host:-127.0.0.1}"
+            read -p "Snapserver host [$DEFAULT_SNAP_HOST]: " VOLUME_HOST
+            VOLUME_HOST="${VOLUME_HOST:-$DEFAULT_SNAP_HOST}"
+            local current_client
+            current_client=$(cfg_read '.volume.client // ""')
+            local DEFAULT_SNAP_CLIENT="${current_client:-$(hostname)}"
+            read -p "Local snapclient id / --hostID [$DEFAULT_SNAP_CLIENT]: " VOLUME_SNAP_CLIENT
+            VOLUME_SNAP_CLIENT="${VOLUME_SNAP_CLIENT:-$DEFAULT_SNAP_CLIENT}"
+            ;;
     esac
 
     read -p "Maximum volume percentage [$VOLUME_MAX]: " input_max
@@ -189,12 +209,14 @@ configure_audio() {
         --argjson vmax "$VOLUME_MAX" --arg oname "$OUTPUT_NAME" \
         --arg vzone "$VOLUME_ZONE" --arg vinput "$VOLUME_INPUT" \
         --arg vmixport "$VOLUME_MIXER_PORT" \
+        --arg vsnapclient "$VOLUME_SNAP_CLIENT" \
         '
         .volume.type = $vtype | .volume.host = $vhost |
         .volume.max = $vmax | .volume.output_name = $oname |
         if $vzone != "" then .volume.zone = $vzone else del(.volume.zone) end |
         if $vinput != "" then .volume.input = $vinput else del(.volume.input) end |
-        if $vmixport != "" then .volume.mixer_port = ($vmixport | tonumber) else del(.volume.mixer_port) end
+        if $vmixport != "" then .volume.mixer_port = ($vmixport | tonumber) else del(.volume.mixer_port) end |
+        if $vsnapclient != "" then .volume.client = $vsnapclient else del(.volume.client) end
         ' "$CONFIG_FILE" > "$tmp"; then
         mv "$tmp" "$CONFIG_FILE"; chmod 644 "$CONFIG_FILE"
     else

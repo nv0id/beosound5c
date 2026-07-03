@@ -75,3 +75,41 @@ screen itself).
 
 Shows as ALSA card `Pro`. No dtoverlay in /boot/firmware/config.txt —
 detected via HAT EEPROM auto-detection on the Pi 5.
+
+---
+
+# multiroom-volume branch
+
+This branch replaces the hand-hacked setup with first-class support:
+
+- `services/lib/volume_adapters/snapcast.py` — proper snapcast volume
+  adapter (`volume.type: "snapcast"`). Real get_volume, optional
+  mute-on-standby (`volume.mute_on_standby`, default off = old behaviour).
+  hdmi.py restored to stock.
+- `web/softarc/volume.html` — VOLUME menu page. Nav wheel selects a room,
+  the volume ring adjusts that room's snapclient, GO toggles mute. Talks
+  straight to snapserver's WebSocket JSON-RPC on :1780 and live-updates
+  when volumes change elsewhere (e.g. snapweb). Rooms are discovered
+  dynamically — no configuration needed when adding a pi.
+- Menu webpage entries support `iframe_input` (wheel/buttons forwarded
+  into the iframe) and `volume_ring` (ring events forwarded) flags —
+  see the VOLUME entry in `system/etc/beosound5c/config.json`.
+- `sudo ./install/install.sh snapcast` — one-shot module that installs
+  snapserver/snapclient/snapweb, sets up the loopback + asound.conf,
+  writes /etc/default/snapclient, and updates config.json. A fresh pi is
+  now: full install → snapcast subcommand → done.
+
+## Deploying this branch to raspberrypi1
+
+```
+# on the pi (backup first!)
+cd ~/beosound5c
+git remote add backup <this repo>   # or rsync the tree over
+git fetch backup && git checkout multiroom-volume
+sudo cp system/etc/beosound5c/config.json /etc/beosound5c/config.json
+sudo ./install/install.sh update    # reinstall services + pip
+sudo systemctl restart beo-router beo-ui
+```
+
+The ring behaviour outside the VOLUME page is unchanged (kitchen client).
+raspberrypi2/3 need nothing — they're discovered via snapserver.

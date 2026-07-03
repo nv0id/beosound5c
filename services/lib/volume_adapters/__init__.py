@@ -14,6 +14,7 @@ Supported types:
   - ``hdmi``                   – HDMI1 audio output (ALSA software volume)
   - ``spdif``                  – S/PDIF HAT output (ALSA software volume)
   - ``rca``                    – RCA analog output (no volume control)
+  - ``snapcast``               – snapcast client via snapserver JSON-RPC
 """
 
 import logging
@@ -29,6 +30,7 @@ from .hdmi import HdmiVolume
 from .local import LocalVolume
 from .powerlink import PowerLinkVolume
 from .rca import RcaVolume
+from .snapcast import SnapcastVolume
 from .sonos import SonosVolume
 from .spdif import SpdifVolume
 
@@ -43,6 +45,7 @@ __all__ = [
     "HdmiVolume",
     "PowerLinkVolume",
     "RcaVolume",
+    "SnapcastVolume",
     "SonosVolume",
     "SpdifVolume",
     "create_volume_adapter",
@@ -111,6 +114,14 @@ def create_volume_adapter(session: aiohttp.ClientSession) -> VolumeAdapter:
     elif vol_type == "rca":
         logger.info("Volume adapter: RCA analog output (no volume control, max %d%%)", vol_max)
         return RcaVolume(vol_max)
+    elif vol_type == "snapcast":
+        host = cfg("volume", "host", default="127.0.0.1")
+        port = int(cfg("volume", "port", default=1705))
+        client_id = cfg("volume", "client", default=None)
+        mute_standby = bool(cfg("volume", "mute_on_standby", default=False))
+        logger.info("Volume adapter: Snapcast client %s @ %s:%d (max %d%%)",
+                    client_id or "<hostname>", host, port, vol_max)
+        return SnapcastVolume(vol_max, host, port, client_id, mute_standby)
     else:
         logger.info("Volume adapter: BeoLab 5 @ %s (max %d%%)", vol_host, vol_max)
         return BeoLab5Volume(vol_host, vol_max, session)

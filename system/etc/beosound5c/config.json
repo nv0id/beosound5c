@@ -9,6 +9,11 @@
     "SYSTEM": "system",
     "SECURITY": {
       "url": "softarc/security.html"
+    },
+    "VOLUME": {
+      "url": "softarc/volume.html",
+      "iframe_input": true,
+      "volume_ring": true
     }
   },
   "scenes": [
@@ -54,11 +59,10 @@
     "mode": "webhook"
   },
   "volume": {
-    "type": "hdmi",
-    "alsa": {
-      "card": "Loopback",
-      "mixer": "Master"
-    },
+    "type": "snapcast",
+    "host": "127.0.0.1",
+    "port": 1705,
+    "client": "raspberrypi1",
     "max": 100,
     "step": 3,
     "output_name": "BeoSound"
