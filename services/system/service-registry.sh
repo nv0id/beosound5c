@@ -6,7 +6,6 @@
 # All service unit files (for install / copy / final status)
 ALL_SERVICES=(
     "beo-http.service"
-    "beo-camera.service"
     "beo-player-sonos.service"
     "beo-player-bluesound.service"
     "beo-player-local.service"
@@ -32,7 +31,6 @@ ALL_SERVICES=(
 # User-facing services (for status display — excludes infra-only units)
 STATUS_SERVICES=(
     "beo-http.service"
-    "beo-camera.service"
     "beo-player-sonos.service"
     "beo-player-bluesound.service"
     "beo-player-local.service"
@@ -55,7 +53,6 @@ STATUS_SERVICES=(
 # Service descriptions (for status display)
 declare -A SERVICE_DESC
 SERVICE_DESC["beo-http.service"]="HTTP Web Server (Port 8000)"
-SERVICE_DESC["beo-camera.service"]="Camera Proxy (Port 8767)"
 SERVICE_DESC["beo-player-sonos.service"]="Sonos Player (Port 8766)"
 SERVICE_DESC["beo-player-bluesound.service"]="BlueSound Player (Port 8766)"
 SERVICE_DESC["beo-player-local.service"]="Local Player (Port 8766)"

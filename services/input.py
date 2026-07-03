@@ -488,6 +488,10 @@ async def refresh_spotify_playlists(ws):
 
 async def handle_camera_stream(request):
     """Proxy camera stream from Home Assistant to avoid CORS issues."""
+    cam_id = request.query.get('id')
+    if cam_id and PROTECT_HOST:
+        # No MJPEG via the Protect integration API — serve a snapshot
+        return await protect_snapshot_response(cam_id)
     ha_url = cfg("home_assistant", "url", default="http://homeassistant.local:8123")
     ha_token = os.getenv('HA_TOKEN', '')
 
@@ -532,8 +536,73 @@ async def handle_camera_stream(request):
             headers={'Access-Control-Allow-Origin': '*'}
         )
 
+# ——— UniFi Protect (SECURITY camera wall) ———
+# Official Protect Integration API (UniFi OS 4+ / Protect 5+), API-key auth.
+# Configured via /etc/beosound5c/secrets.env:
+#   PROTECT_HOST, PROTECT_API_KEY, PROTECT_VERIFY_TLS ("1" to verify)
+
+PROTECT_HOST = os.getenv('PROTECT_HOST', '').rstrip('/')
+PROTECT_API_KEY = os.getenv('PROTECT_API_KEY', '')
+PROTECT_SSL = None if os.getenv('PROTECT_VERIFY_TLS', '0') == '1' else False
+
+
+async def protect_get(path):
+    """GET a Protect Integration API path. Returns the aiohttp response ctx."""
+    session = await get_http_session()
+    url = f'{PROTECT_HOST}/proxy/protect/integration/v1{path}'
+    return session.get(url, headers={'X-API-KEY': PROTECT_API_KEY},
+                       ssl=PROTECT_SSL)
+
+
+async def handle_camera_list(request):
+    """List UniFi Protect cameras for dynamic discovery in security.html."""
+    if not PROTECT_HOST:
+        return web.json_response([], headers={'Access-Control-Allow-Origin': '*'})
+    try:
+        async with await protect_get('/cameras') as resp:
+            if resp.status != 200:
+                return web.json_response(
+                    {'error': f'Protect returned HTTP {resp.status}'},
+                    status=resp.status,
+                    headers={'Access-Control-Allow-Origin': '*'})
+            cameras = await resp.json()
+            out = [{'id': c.get('id'),
+                    'name': c.get('name') or c.get('id'),
+                    'state': c.get('state', 'UNKNOWN')} for c in cameras]
+            return web.json_response(out, headers={'Access-Control-Allow-Origin': '*'})
+    except Exception as e:
+        logger.error('Protect camera list error: %s', e)
+        return web.json_response({'error': str(e)}, status=500,
+                                 headers={'Access-Control-Allow-Origin': '*'})
+
+
+async def protect_snapshot_response(cam_id):
+    """Fetch a Protect snapshot and wrap it in a web.Response."""
+    try:
+        async with await protect_get(
+                f'/cameras/{cam_id}/snapshot?highQuality=false') as resp:
+            if resp.status != 200:
+                return web.json_response(
+                    {'error': f'Protect returned HTTP {resp.status}'},
+                    status=resp.status,
+                    headers={'Access-Control-Allow-Origin': '*'})
+            content = await resp.read()
+            return web.Response(
+                body=content,
+                content_type=resp.content_type or 'image/jpeg',
+                headers={'Access-Control-Allow-Origin': '*',
+                         'Cache-Control': 'no-cache'})
+    except Exception as e:
+        logger.error('Protect snapshot error (%s): %s', cam_id, e)
+        return web.json_response({'error': str(e)}, status=500,
+                                 headers={'Access-Control-Allow-Origin': '*'})
+
+
 async def handle_camera_snapshot(request):
-    """Get a single snapshot from camera via Home Assistant."""
+    """Get a single camera snapshot — UniFi Protect (?id=) or HA (?entity=)."""
+    cam_id = request.query.get('id')
+    if cam_id and PROTECT_HOST:
+        return await protect_snapshot_response(cam_id)
     ha_url = cfg("home_assistant", "url", default="http://homeassistant.local:8123")
     ha_token = os.getenv('HA_TOKEN', '')
 
@@ -1242,6 +1311,7 @@ async def main():
     app.router.add_options('/bt/remotes', handle_bt_remotes)  # CORS preflight
     app.router.add_get('/camera/stream', handle_camera_stream)
     app.router.add_get('/camera/snapshot', handle_camera_snapshot)
+    app.router.add_get('/camera/list', handle_camera_list)
     runner = web.AppRunner(app)
     await runner.setup()
     http_site = web.TCPSite(runner, '0.0.0.0', 8767)
