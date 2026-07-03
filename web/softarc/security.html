@@ -148,9 +148,21 @@
         `).join('');
     }
 
+    // The main UI keeps this iframe alive across menu navigation. Don't
+    // poll (or decode images) while the page isn't actually visible —
+    // saves CPU, RAM, and VPN bandwidth on small pis.
+    function pageVisible() {
+        const r = document.body.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+    }
+
     function refreshLoop(cam) {
         const img = document.getElementById(`img-${cam.id}`);
         if (!img) return;   // grid re-rendered without this camera — stop loop
+        if (!pageVisible()) {
+            setTimeout(() => refreshLoop(cam), 2000);  // idle until shown again
+            return;
+        }
         const loader = new Image();
         loader.onload = () => {
             img.src = loader.src;      // swap only once loaded — no flicker
