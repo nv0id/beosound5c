@@ -23,7 +23,9 @@
             flex-direction: column;
             justify-content: center;
             height: 100vh;
-            padding: 0 60px 0 90px;
+            /* Generous right padding: the BS5 bezel wheel intrudes on the
+               right edge of the panel and was cutting off the % readouts */
+            padding: 0 160px 0 90px;
             gap: 14px;
         }
 
@@ -101,7 +103,7 @@
             position: absolute;
             bottom: 24px;
             left: 90px;
-            right: 60px;
+            right: 160px;
             font-size: 14px;
             letter-spacing: 1px;
             color: #888;
@@ -285,6 +287,28 @@
         render();
     }
 
+    // Wheel de-sensitising: the nav wheel fires many events per detent,
+    // which made it hard to land on one room. Accumulate wheel "distance"
+    // and only step the selection once enough has built up.
+    const NAV_STEP_THRESHOLD = 30;   // higher = less sensitive
+    let navAccum = 0;
+    let navLastEvent = 0;
+
+    function handleNavWheel(direction, speed) {
+        const now = Date.now();
+        if (now - navLastEvent > 400) navAccum = 0;  // idle — start fresh
+        navLastEvent = now;
+        navAccum += (direction === 'clock' ? 1 : -1) * (speed || 10);
+        while (navAccum >= NAV_STEP_THRESHOLD) {
+            moveSelection(1);
+            navAccum -= NAV_STEP_THRESHOLD;
+        }
+        while (navAccum <= -NAV_STEP_THRESHOLD) {
+            moveSelection(-1);
+            navAccum += NAV_STEP_THRESHOLD;
+        }
+    }
+
     // ── Rendering ──
 
     function setStatus(text, isError) {
@@ -321,8 +345,8 @@
         if (!msg || !msg.type) return;
 
         switch (msg.type) {
-            case 'nav':      // navigation wheel — select room
-                moveSelection(msg.data?.direction === 'clock' ? 1 : -1);
+            case 'nav':      // navigation wheel — select room (de-sensitised)
+                handleNavWheel(msg.data?.direction, msg.data?.speed);
                 break;
             case 'volume':   // volume ring — adjust selected room
                 adjustSelected(msg.data?.direction === 'clock' ? 1 : -1,
