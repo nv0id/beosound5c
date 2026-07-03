@@ -1,5 +1,11 @@
 // Camera Overlay Manager for BeoSound 5c
-// Displays doorbell camera feed triggered from Home Assistant
+// Fullscreen live camera view (GO on the SECURITY page, or HA-triggered).
+//
+// Cameras are discovered from beo-input's /camera/list (UniFi Protect).
+// Each camera plays live video: beo-input remuxes the camera's RTSPS
+// stream to HLS (ffmpeg -c copy) and hls.min.js plays it. If video fails
+// (ffmpeg missing, stream error), the feed falls back to 1s snapshot
+// polling. Legacy HA entity cameras (AppConfig.cameras) still work.
 
 const CameraOverlayManager = {
     isActive: false,
@@ -7,24 +13,24 @@ const CameraOverlayManager = {
     timeoutId: null,
     refreshIntervalId: null,
     currentData: null,
-    currentCameraIndex: 0,
     cameras: [],
+    players: {},          // cam id -> Hls instance
+    hlsRetries: {},       // cam id -> retry count
 
     // Configuration
     config: {
-        autoTimeoutMs: 30000,  // 30 seconds auto-dismiss
+        autoTimeoutMs: 60000,     // auto-dismiss (video: give it a minute)
         fadeTransitionMs: 300,
-        refreshIntervalMs: 1000,  // Refresh snapshots every 1 second
-        cameraStreamUrl: 'http://localhost:8767/camera/stream',
-        cameraSnapshotUrl: 'http://localhost:8767/camera/snapshot'
+        refreshIntervalMs: 1000,  // snapshot fallback refresh
+        hlsMaxRetries: 10,        // playlist warm-up / error retries
+        get base() {
+            return `http://${location.hostname || 'localhost'}:8767`;
+        }
     },
 
-    // Get cameras from config or use defaults
+    // Legacy fallback cameras (HA entities) if Protect discovery is empty
     get defaultCameras() {
-        return window.AppConfig?.cameras || [
-            { id: 'door', title: 'Door', entity: 'camera.doorbell_medium_resolution_channel' },
-            { id: 'gate', title: 'Gate', entity: 'camera.g3_flex_high_resolution_channel_6' }
-        ];
+        return window.AppConfig?.cameras || [];
     },
 
     // Button action definitions - matches physical BeoSound 5 button bar
@@ -49,50 +55,16 @@ const CameraOverlayManager = {
                         <span class="camera-live-text">LIVE</span>
                     </div>
                 </div>
-                <div class="camera-feeds-dual">
-                    <div class="camera-feed-wrapper">
-                        <div class="camera-feed-label">Front door</div>
-                        <div class="camera-feed-container" data-camera="0">
-                            <img class="camera-feed" alt="Front door" />
-                            <div class="camera-loading">Loading...</div>
-                        </div>
-                    </div>
-                    <div class="camera-feed-wrapper">
-                        <div class="camera-feed-label">Gate</div>
-                        <div class="camera-feed-container" data-camera="1">
-                            <img class="camera-feed" alt="Gate" />
-                            <div class="camera-loading">Loading...</div>
-                        </div>
-                    </div>
-                </div>
+                <div class="camera-feeds-dual" id="camera-feeds"></div>
                 <div class="camera-nav-hint">
-                    <span><span class="camera-key">«</span> Open door</span>
-                    <span><span class="camera-key">»</span> Open/Close gate</span>
                     <span><span class="camera-key">GO</span> Dismiss</span>
                 </div>
             </div>
         `;
-
         document.body.appendChild(this.overlayElement);
-
-        // Set up image load/error handlers for both cameras
-        this.overlayElement.querySelectorAll('.camera-feed-container').forEach(container => {
-            const img = container.querySelector('.camera-feed');
-            const loading = container.querySelector('.camera-loading');
-
-            img.onload = () => {
-                loading.style.display = 'none';
-                img.style.display = 'block';
-            };
-
-            img.onerror = () => {
-                loading.textContent = 'Unavailable';
-                img.style.display = 'none';
-            };
-        });
     },
 
-    show(data = {}) {
+    async show(data = {}) {
         if (!this.overlayElement) {
             this.init();
         }
@@ -100,76 +72,141 @@ const CameraOverlayManager = {
         this.currentData = data;
         this.isActive = true;
 
-        // Set up cameras - use provided or defaults
-        this.cameras = data.cameras || this.defaultCameras;
-
-        // Update action labels if provided
-        if (data.actions) {
-            Object.keys(data.actions).forEach(btn => {
-                const labelEl = this.overlayElement.querySelector(`[data-button="${btn}"] .camera-action-label`);
-                if (labelEl && data.actions[btn]) {
-                    labelEl.textContent = data.actions[btn];
-                }
-            });
+        // Cameras: explicit > UniFi Protect discovery > legacy AppConfig
+        if (data.cameras) {
+            this.cameras = data.cameras;
+        } else {
+            this.cameras = await this.discoverCameras();
         }
 
-        // Load all cameras
-        this.loadAllCameras();
-
-        // Show overlay with fade-in
+        this.buildFeeds();
         this.overlayElement.classList.add('visible');
-
-        // Start auto-timeout
         this.startTimeout();
 
         console.log(`[CAMERA] Overlay shown with ${this.cameras.length} cameras`);
-
-        if (window.uiStore && window.uiStore.logWebsocketMessage) {
-            window.uiStore.logWebsocketMessage(`Camera overlay: ${this.cameras.map(c => c.title).join(', ')}`);
+        if (window.uiStore?.logWebsocketMessage) {
+            window.uiStore.logWebsocketMessage(
+                `Camera overlay: ${this.cameras.map(c => c.title).join(', ')}`);
         }
     },
 
-    loadAllCameras() {
-        const containers = this.overlayElement.querySelectorAll('.camera-feed-container');
+    async discoverCameras() {
+        try {
+            const resp = await fetch(`${this.config.base}/camera/list`);
+            const list = await resp.json();
+            if (Array.isArray(list) && list.length) {
+                return list.map(c => ({ id: c.id, title: c.name }));
+            }
+        } catch (e) {
+            console.warn('[CAMERA] Protect discovery failed:', e);
+        }
+        return this.defaultCameras;
+    },
 
-        // Initial load
-        this.cameras.forEach((cam, index) => {
-            const container = containers[index];
-            if (!container) return;
+    buildFeeds() {
+        const feeds = this.overlayElement.querySelector('#camera-feeds');
+        feeds.innerHTML = this.cameras.map((cam, i) => `
+            <div class="camera-feed-wrapper">
+                <div class="camera-feed-label">${this.escapeHtml(cam.title || '')}</div>
+                <div class="camera-feed-container" data-camera="${i}">
+                    <video class="camera-feed" muted autoplay playsinline
+                           style="display:none;width:100%;height:100%;object-fit:cover;"></video>
+                    <img class="camera-feed" style="display:none;" alt="">
+                    <div class="camera-loading">Loading...</div>
+                </div>
+            </div>
+        `).join('');
 
-            const loading = container.querySelector('.camera-loading');
-            loading.style.display = 'flex';
-            loading.textContent = 'Loading...';
+        this.cameras.forEach((cam, i) => {
+            const container = feeds.querySelector(`[data-camera="${i}"]`);
+            // Protect cameras (have an id) get live video; HA entities get snapshots
+            if (cam.id && window.Hls && !window.EmulatorModeManager?.isActive) {
+                this.hlsRetries[cam.id] = 0;
+                this.startVideo(container, cam);
+            } else {
+                this.startSnapshots(container, cam);
+            }
+        });
+    },
 
-            this.loadCameraSnapshot(container, cam);
+    // ── Live video via HLS ──
+
+    startVideo(container, cam) {
+        if (!this.isActive) return;
+        const video = container.querySelector('video');
+        const loading = container.querySelector('.camera-loading');
+        const url = `${this.config.base}/camera/hls/${encodeURIComponent(cam.id)}/playlist.m3u8`;
+
+        const hls = new Hls({
+            liveSyncDurationCount: 2,     // stay close to the live edge
+            maxBufferLength: 10,
+            manifestLoadingMaxRetry: 0,   // we do our own retrying
+        });
+        this.players[cam.id] = hls;
+
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            loading.style.display = 'none';
+            video.style.display = 'block';
+            video.play().catch(() => {});
+        });
+        hls.on(Hls.Events.ERROR, (evt, errData) => {
+            if (!errData.fatal) return;
+            hls.destroy();
+            delete this.players[cam.id];
+            const tries = ++this.hlsRetries[cam.id];
+            if (tries <= this.config.hlsMaxRetries && this.isActive) {
+                // ffmpeg warming up (503s) — retry shortly
+                loading.textContent = 'Connecting…';
+                loading.style.display = 'flex';
+                setTimeout(() => this.startVideo(container, cam), 1500);
+            } else {
+                console.warn(`[CAMERA] HLS failed for ${cam.title} — snapshot fallback`);
+                video.style.display = 'none';
+                this.startSnapshots(container, cam);
+            }
         });
 
-        // Start auto-refresh
-        this.startCameraRefresh();
+        hls.loadSource(url);
+        hls.attachMedia(video);
+    },
+
+    // ── Snapshot fallback / legacy HA path ──
+
+    startSnapshots(container, cam) {
+        this.loadCameraSnapshot(container, cam);
+        if (!this.refreshIntervalId) {
+            this.refreshIntervalId = setInterval(() => {
+                if (!this.isActive) return;
+                const feeds = this.overlayElement.querySelectorAll('.camera-feed-container');
+                this.cameras.forEach((c, i) => {
+                    // only refresh containers in snapshot mode (no live player)
+                    const cont = feeds[i];
+                    if (cont && !this.players[c.id] &&
+                        cont.querySelector('video').style.display === 'none') {
+                        this.loadCameraSnapshot(cont, c);
+                    }
+                });
+            }, this.config.refreshIntervalMs);
+        }
     },
 
     loadCameraSnapshot(container, cam) {
-        const img = container.querySelector('.camera-feed');
+        const img = container.querySelector('img.camera-feed');
         const loading = container.querySelector('.camera-loading');
 
-        // Check if emulator mode is active
+        // Emulator mode: mock images
         if (window.EmulatorModeManager?.isActive) {
-            const mockUrl = window.EmulatorModeManager.getMockCameraUrl(cam.title);
-            img.src = mockUrl;
+            img.src = window.EmulatorModeManager.getMockCameraUrl(cam.title);
             loading.style.display = 'none';
             img.style.display = 'block';
             return;
         }
 
-        // Build snapshot URL
-        let snapshotUrl = this.config.cameraSnapshotUrl;
-        if (cam.entity) {
-            snapshotUrl += `?entity=${encodeURIComponent(cam.entity)}`;
-        }
-        // Add cache buster
-        snapshotUrl += (snapshotUrl.includes('?') ? '&' : '?') + `t=${Date.now()}`;
+        let url = `${this.config.base}/camera/snapshot`;
+        url += cam.id ? `?id=${encodeURIComponent(cam.id)}`
+                      : `?entity=${encodeURIComponent(cam.entity || '')}`;
+        url += `&t=${Date.now()}`;
 
-        // Create a new image to preload
         const newImg = new Image();
         newImg.onload = () => {
             img.src = newImg.src;
@@ -177,34 +214,19 @@ const CameraOverlayManager = {
             img.style.display = 'block';
         };
         newImg.onerror = () => {
-            // Auto-activate emulator mode on camera failure if autoDetect enabled
-            if (window.AppConfig?.demo?.autoDetect && window.EmulatorModeManager && !window.EmulatorModeManager.isActive) {
+            if (window.AppConfig?.demo?.autoDetect && window.EmulatorModeManager &&
+                !window.EmulatorModeManager.isActive) {
                 window.EmulatorModeManager.activate('camera unavailable');
-                const mockUrl = window.EmulatorModeManager.getMockCameraUrl(cam.title);
-                img.src = mockUrl;
+                img.src = window.EmulatorModeManager.getMockCameraUrl(cam.title);
                 loading.style.display = 'none';
                 img.style.display = 'block';
                 return;
             }
             loading.textContent = 'Unavailable';
+            loading.style.display = 'flex';
             img.style.display = 'none';
         };
-        newImg.src = snapshotUrl;
-    },
-
-    startCameraRefresh() {
-        this.stopCameraRefresh();
-        this.refreshIntervalId = setInterval(() => {
-            if (!this.isActive) return;
-
-            const containers = this.overlayElement.querySelectorAll('.camera-feed-container');
-            this.cameras.forEach((cam, index) => {
-                const container = containers[index];
-                if (container) {
-                    this.loadCameraSnapshot(container, cam);
-                }
-            });
-        }, this.config.refreshIntervalMs);
+        newImg.src = url;
     },
 
     stopCameraRefresh() {
@@ -221,16 +243,27 @@ const CameraOverlayManager = {
         this.clearTimeout();
         this.stopCameraRefresh();
 
-        this.overlayElement.classList.remove('visible');
+        // Tear down video players and tell beo-input to stop the remuxes
+        // (frees VPN bandwidth immediately instead of waiting for the reaper)
+        for (const [id, hls] of Object.entries(this.players)) {
+            try { hls.destroy(); } catch (e) { /* ignore */ }
+            fetch(`${this.config.base}/camera/hls/${encodeURIComponent(id)}/stop`)
+                .catch(() => {});
+        }
+        this.players = {};
+        this.hlsRetries = {};
 
-        // Clear all images
-        this.overlayElement.querySelectorAll('.camera-feed').forEach(img => {
+        this.overlayElement.classList.remove('visible');
+        this.overlayElement.querySelectorAll('img.camera-feed').forEach(img => {
             img.src = '';
+        });
+        this.overlayElement.querySelectorAll('video.camera-feed').forEach(v => {
+            v.pause();
+            v.removeAttribute('src');
         });
 
         console.log('[CAMERA] Overlay hidden');
-
-        if (window.uiStore && window.uiStore.logWebsocketMessage) {
+        if (window.uiStore?.logWebsocketMessage) {
             window.uiStore.logWebsocketMessage('Camera overlay dismissed');
         }
     },
@@ -265,7 +298,6 @@ const CameraOverlayManager = {
         if (button === 'go' || button === 'timeout') {
             this.hide();
         } else {
-            // Send webhook for left/right buttons (keep overlay open)
             this.sendWebhook(button);
         }
 
@@ -274,8 +306,6 @@ const CameraOverlayManager = {
 
     sendWebhook(button) {
         const webhookUrl = AppConfig.webhookUrl;
-
-        // Use same format as hardware-input.js sendWebhook()
         const payload = {
             device_type: 'Panel',
             panel_context: 'camera_overlay',
@@ -284,22 +314,25 @@ const CameraOverlayManager = {
         };
 
         console.log(`[CAMERA] Sending webhook: ${button}`);
-
         fetch(webhookUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
         })
         .then(response => {
-            if (response.ok) {
-                console.log(`[CAMERA] Webhook sent successfully: ${button}`);
-            } else {
-                console.log(`[CAMERA] Webhook failed: HTTP ${response.status}`);
-            }
+            console.log(response.ok
+                ? `[CAMERA] Webhook sent successfully: ${button}`
+                : `[CAMERA] Webhook failed: HTTP ${response.status}`);
         })
         .catch(error => {
             console.log(`[CAMERA] Webhook error: ${error.message}`);
         });
+    },
+
+    escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, c => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+        }[c]));
     }
 };
 
