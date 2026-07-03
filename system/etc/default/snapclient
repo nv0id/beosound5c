@@ -1,0 +1,2 @@
+# /etc/default/snapclient on raspberrypi1 (kitchen — outputs to the DAC HAT)
+SNAPCLIENT_OPTS="-h 127.0.0.1 -s hw:CARD=Pro,DEV=0  --hostID raspberrypi1 --mixer software"

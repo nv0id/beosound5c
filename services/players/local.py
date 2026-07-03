@@ -95,7 +95,7 @@ class LocalPlayer(PlayerBase):
                 env = os.environ.copy()
                 env.setdefault('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')
                 self._process = subprocess.Popen([
-                    'mpv', '--ao=pulse', url,
+                    'mpv', '--ao=alsa', '--audio-device=default', '--volume=100', url,
                     '--no-video', '--no-terminal',
                     f'--input-ipc-server={IPC_SOCKET}',
                 ], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env)

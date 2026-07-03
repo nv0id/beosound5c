@@ -1,0 +1,2 @@
+# /etc/default/snapserver on raspberrypi1
+SNAPSERVER_OPTS=""
