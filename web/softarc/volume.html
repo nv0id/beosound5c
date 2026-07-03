@@ -199,16 +199,10 @@
                 break;
             }
             case 'Client.OnConnect':
-            case 'Client.OnDisconnect': {
-                const room = rooms.find(r => r.id === msg.params.id);
-                if (room) {
-                    room.connected = (msg.method === 'Client.OnConnect');
-                    render();
-                } else {
-                    refresh();
-                }
+            case 'Client.OnDisconnect':
+                // Re-fetch so the room list adds/drops the client
+                refresh();
                 break;
-            }
             case 'Client.OnNameChanged':
             case 'Server.OnUpdate':
                 refresh();
@@ -230,6 +224,7 @@
         const out = [];
         for (const group of server.groups || []) {
             for (const client of group.clients || []) {
+                if (client.connected === false) continue;  // hide offline devices
                 out.push({
                     id: client.id,
                     name: client.config?.name || client.host?.name || client.id,

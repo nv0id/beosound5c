@@ -4,8 +4,6 @@
     "PLAYING": "playing",
     "SPOTIFY": "spotify",
     "NEWS": "news",
-    "SCENES": "scenes",
-    "SHOWING": "showing",
     "SYSTEM": "system",
     "SECURITY": {
       "url": "softarc/security.html"
