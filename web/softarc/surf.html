@@ -112,9 +112,12 @@
 
     const BASE = `http://${location.hostname || 'localhost'}:8767`;
     const CAMS = [
-        { key: 'spot1',    label: 'Spot One',    path: '/hls/ireland/spot-one/playlist.m3u8' },
-        { key: 'spot2', label: 'Spot Two', path: '/hls/ireland/spot-two/playlist.m3u8' },
-        { key: 'spot3',    label: 'Spot Three',    path: '/hls/ireland/spot-three/playlist.m3u8' },
+        // CDN paths have no /hls prefix — that was the kiosk proxy's local
+        // route prefix, stripped before forwarding (confirmed working
+        // request: https://hls.cdn-surfline.com/ireland/spot-one/playlist.m3u8)
+        { key: 'spot1',    label: 'Spot One',    path: '/ireland/spot-one/playlist.m3u8' },
+        { key: 'spot2', label: 'Spot Two', path: '/ireland/spot-two/playlist.m3u8' },
+        { key: 'spot3',    label: 'Spot Three',    path: '/ireland/spot-three/playlist.m3u8' },
     ];
     const HLS_CONFIG = {
         manifestLoadingMaxRetry: 8,

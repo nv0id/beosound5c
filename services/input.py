@@ -771,9 +771,10 @@ async def handle_camera_hls(request):
 SURF_HLS_ORIGIN = 'https://hls.cdn-surfline.com'
 SURF_UA = ('Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 '
            '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')
+# Referer is what the CDN actually checks (confirmed via a captured
+# working request) — no Origin header needed.
 SURF_HEADERS = {
     'Referer': 'https://www.surfline.com/',
-    'Origin': 'https://www.surfline.com',
     'User-Agent': SURF_UA,
 }
 _SURF_PATH_OK = re.compile(r'^[A-Za-z0-9/._-]+$')
