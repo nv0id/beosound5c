@@ -71,6 +71,16 @@ pointed at raspberrypi1. Their volume is controlled through snapserver
 JSON-RPC (snapweb, and — on the multiroom-volume branch — the BeoSound
 screen itself).
 
+## Memory (1GB pi)
+
+Chromium renders all UI pages in one long-lived renderer; video pages
+(SURF, camera overlay) software-decode H.264 (no HW decode on Pi 5).
+Defences: capped hls.js buffers, streams stop when pages hide, surf
+pauses after 30 idle minutes, nightly beo-ui restart at 04:30, and
+zram swap (`apt install zram-tools`, /etc/default/zramswap:
+ALGO=zstd PERCENT=60) so pressure lands in fast compressed RAM
+instead of SD-card swap.
+
 ## DAC HAT
 
 Shows as ALSA card `Pro`. No dtoverlay in /boot/firmware/config.txt —
