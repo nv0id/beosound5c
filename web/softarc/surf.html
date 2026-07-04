@@ -130,10 +130,15 @@
     };
     const LAT = 50.0, LON = -5.0;
     const HIDDEN_STOP_MS = 20000;
+    // Stop decoding after 30 min without input even while visible —
+    // sustained 720p software decode on the 1GB pi eventually exhausts
+    // Chromium's shared-memory frame pools and crashes the renderer.
+    const IDLE_STOP_MS = 30 * 60 * 1000;
 
     let camIndex = 0;
     let hls = null;
     let hiddenSince = null;
+    let lastInput = Date.now();
 
     const video = document.getElementById('video');
 
@@ -191,7 +196,12 @@
     setInterval(() => {
         if (pageVisible()) {
             hiddenSince = null;
-            if (!hls) startStream();
+            if (hls && Date.now() - lastInput > IDLE_STOP_MS) {
+                stopStream();
+                msg('PAUSED — TURN WHEEL TO RESUME');
+                return;
+            }
+            if (!hls && Date.now() - lastInput <= IDLE_STOP_MS) startStream();
         } else {
             if (hiddenSince === null) hiddenSince = Date.now();
             if (hls && Date.now() - hiddenSince > HIDDEN_STOP_MS) {
@@ -245,6 +255,8 @@
     window.addEventListener('message', (event) => {
         const m = event.data;
         if (!m || !m.type) return;
+        lastInput = Date.now();
+        if (!hls && pageVisible()) startStream();   // resume from idle pause
         switch (m.type) {
             case 'nav': {
                 const now = Date.now();
@@ -266,10 +278,11 @@
         }
     });
     document.addEventListener('keydown', (e) => {
+        lastInput = Date.now();
         if (e.key === 'ArrowRight') switchCam(1);
         if (e.key === 'ArrowLeft') switchCam(-1);
     });
-    video.addEventListener('click', () => switchCam(1));
+    video.addEventListener('click', () => { lastInput = Date.now(); switchCam(1); });
 
     startStream();
     </script>
