@@ -807,6 +807,8 @@ async def handle_surf_hls(request):
         async with session.get(SURF_HLS_ORIGIN + spath,
                                headers=SURF_HEADERS) as resp:
             if resp.status != 200:
+                logger.warning('Surf CDN returned %d for %s',
+                               resp.status, SURF_HLS_ORIGIN + spath)
                 return web.Response(status=resp.status, headers=_CORS)
             body = await resp.read()
             ctype = resp.content_type or 'application/octet-stream'
