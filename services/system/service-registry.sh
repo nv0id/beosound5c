@@ -26,6 +26,8 @@ ALL_SERVICES=(
     "beo-notify-failure@.service"
     "beo-health.service"
     "beo-health.timer"
+    "beo-ui-restart.service"
+    "beo-ui-restart.timer"
 )
 
 # User-facing services (for status display — excludes infra-only units)

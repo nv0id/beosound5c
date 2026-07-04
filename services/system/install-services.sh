@@ -276,6 +276,7 @@ start_service beo-ui.service
 # Enable health check timer (auto-recovers failed services every 5 min)
 echo "  🩺 Enabling health check timer..."
 start_service beo-health.timer
+start_service beo-ui-restart.timer
 
 echo "Reloading daemon services"
 sudo systemctl daemon-reload
