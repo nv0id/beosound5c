@@ -763,6 +763,63 @@ async def handle_camera_hls(request):
         **_CORS, 'Cache-Control': 'no-cache', 'Content-Type': ctype})
 
 
+# ——— Surf cams: Surfline HLS proxy (SURF menu page) ———
+# The public cam streams at hls.cdn-surfline.com only answer requests that
+# look like they come from surfline.com — proxy them with the right headers
+# and rewrite playlists so segment URLs also route through the proxy.
+
+SURF_HLS_ORIGIN = 'https://hls.cdn-surfline.com'
+SURF_UA = ('Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 '
+           '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')
+SURF_HEADERS = {
+    'Referer': 'https://www.surfline.com/',
+    'Origin': 'https://www.surfline.com',
+    'User-Agent': SURF_UA,
+}
+_SURF_PATH_OK = re.compile(r'^[A-Za-z0-9/._-]+$')
+
+
+def _rewrite_surf_m3u8(body: bytes, proxy_path: str) -> bytes:
+    """Rewrite playlist URLs so segments are fetched through the proxy."""
+    base = proxy_path.rsplit('/', 1)[0]
+    out = []
+    for line in body.decode('utf-8', errors='replace').splitlines():
+        item = line.strip()
+        if item and not item.startswith('#'):
+            if item.startswith(('http://', 'https://')):
+                from urllib.parse import urlparse as _up
+                item = '/surf/hls' + _up(item).path
+            elif item.startswith('/'):
+                item = '/surf/hls' + item
+            else:
+                item = base + '/' + item
+        out.append(item)
+    return '\n'.join(out).encode()
+
+
+async def handle_surf_hls(request):
+    """Proxy a Surfline HLS playlist/segment."""
+    spath = '/' + request.match_info['spath']
+    if not _SURF_PATH_OK.match(spath) or '..' in spath:
+        return web.Response(status=400)
+    try:
+        session = await get_http_session()
+        async with session.get(SURF_HLS_ORIGIN + spath,
+                               headers=SURF_HEADERS) as resp:
+            if resp.status != 200:
+                return web.Response(status=resp.status, headers=_CORS)
+            body = await resp.read()
+            ctype = resp.content_type or 'application/octet-stream'
+        if 'mpegurl' in ctype or spath.endswith('.m3u8'):
+            body = _rewrite_surf_m3u8(body, '/surf/hls' + spath)
+            ctype = 'application/vnd.apple.mpegurl'
+        return web.Response(body=body, content_type=ctype, headers={
+            **_CORS, 'Cache-Control': 'no-cache'})
+    except Exception as e:
+        logger.warning('Surf HLS proxy error for %s: %s', spath, e)
+        return web.Response(status=502, headers=_CORS)
+
+
 async def handle_camera_snapshot(request):
     """Get a single camera snapshot — UniFi Protect (?id=) or HA (?entity=)."""
     cam_id = request.query.get('id')
@@ -1478,6 +1535,7 @@ async def main():
     app.router.add_get('/camera/snapshot', handle_camera_snapshot)
     app.router.add_get('/camera/list', handle_camera_list)
     app.router.add_get('/camera/hls/{cam_id}/{fname}', handle_camera_hls)
+    app.router.add_get('/surf/hls/{spath:.*}', handle_surf_hls)
     runner = web.AppRunner(app)
     await runner.setup()
     http_site = web.TCPSite(runner, '0.0.0.0', 8767)

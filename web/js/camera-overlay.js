@@ -140,6 +140,9 @@ const CameraOverlayManager = {
         const hls = new Hls({
             liveSyncDurationCount: 2,     // stay close to the live edge
             maxBufferLength: 10,
+            maxMaxBufferLength: 20,
+            backBufferLength: 4,          // default is Infinity on live
+                                          // streams — unbounded RAM growth
             manifestLoadingMaxRetry: 0,   // we do our own retrying
         });
         this.players[cam.id] = hls;

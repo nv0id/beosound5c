@@ -12,6 +12,10 @@
       "url": "softarc/volume.html",
       "iframe_input": true,
       "volume_ring": true
+    },
+    "SURF": {
+      "url": "softarc/surf.html",
+      "iframe_input": true
     }
   },
   "scenes": [
