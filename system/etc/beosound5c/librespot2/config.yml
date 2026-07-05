@@ -4,7 +4,7 @@
 device_name: "BeoSound 2"
 device_type: speaker
 audio_backend: alsa
-device: "plughw:Loopback,0,1"
+audio_device: "plughw:Loopback,0,1"
 bitrate: 320
 # Phone volume slider works (software volume on the stream itself);
 # per-room level is still the snapclient volume on top of it.

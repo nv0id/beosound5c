@@ -4,7 +4,7 @@
 device_name: "BeoSound 3"
 device_type: speaker
 audio_backend: alsa
-device: "plughw:Loopback,0,2"
+audio_device: "plughw:Loopback,0,2"
 bitrate: 320
 external_volume: false
 initial_volume: 100
