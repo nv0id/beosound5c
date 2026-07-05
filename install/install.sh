@@ -49,7 +49,7 @@ while [[ $# -gt 0 ]]; do
             SUBCOMMAND="help"
             shift
             ;;
-        system|configure|services|verify|status)
+        system|configure|services|update|verify|status|snapcast)
             SUBCOMMAND="$1"
             shift
             # Grab optional sub-step for configure
