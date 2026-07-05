@@ -670,6 +670,25 @@ class PC2Device:
 
     # --- Mixer HTTP API (port 8768) ---
 
+    async def _handle_mixer_routing(self, request):
+        """POST /mixer/routing  {"local": bool, "distribute": bool, "from_ml": bool}
+
+        distribute=true puts the PC2's audio input onto the MasterLink bus
+        so link rooms (B&O amps) can play it. local=true keeps the local
+        (PowerLink) output active at the same time."""
+        data = await request.json()
+        local = bool(data.get('local', True))
+        distribute = bool(data.get('distribute', False))
+        from_ml = bool(data.get('from_ml', False))
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(
+            None, self.set_routing, local, distribute, from_ml)
+        return web.json_response({
+            'ok': True,
+            'local': self.mixer_state.get('local'),
+            'distribute': self.mixer_state.get('distribute'),
+        })
+
     async def _handle_mixer_volume(self, request):
         """POST /mixer/volume  {"volume": 0-70}"""
         data = await request.json()
@@ -721,6 +740,7 @@ class PC2Device:
 
         app = web.Application(middlewares=[cors_middleware])
         app.router.add_post('/mixer/volume', self._handle_mixer_volume)
+        app.router.add_post('/mixer/routing', self._handle_mixer_routing)
         app.router.add_post('/mixer/power', self._handle_mixer_power)
         app.router.add_post('/mixer/mute', self._handle_mixer_mute)
         app.router.add_get('/mixer/status', self._handle_mixer_status)
