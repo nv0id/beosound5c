@@ -25,8 +25,9 @@ from lib.config import cfg
 from lib.watchdog import watchdog_loop
 
 # Logging setup
+# BEO_LOG_LEVEL=DEBUG shows raw sniffed ML telegrams (INFO hides them)
 logging.basicConfig(
-    level=logging.INFO,
+    level=getattr(logging, os.getenv('BEO_LOG_LEVEL', 'INFO').upper(), logging.INFO),
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger('beo-masterlink')
