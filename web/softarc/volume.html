@@ -56,6 +56,15 @@
             text-overflow: ellipsis;
         }
 
+        .room .name .stream {
+            font-size: 13px;
+            font-weight: 400;
+            letter-spacing: 2px;
+            color: #6b9;
+            margin-left: 14px;
+            vertical-align: middle;
+        }
+
         .room .pct {
             font-size: 30px;
             font-weight: 200;
@@ -136,7 +145,8 @@
     let ws = null;
     let rpcId = 0;
     const pending = {};          // rpc id → handler for the response
-    let rooms = [];              // [{id, name, percent, muted, connected}]
+    let rooms = [];              // [{id, name, percent, muted, connected, groupId, stream}]
+    let streams = [];            // available stream ids, e.g. ["BeoSound1", ...]
     let selected = 0;
     let sendTimer = null;
 
@@ -205,6 +215,14 @@
                 // Re-fetch so the room list adds/drops the client
                 refresh();
                 break;
+            case 'Group.OnStreamChanged':
+                for (const room of rooms) {
+                    if (room.groupId === msg.params.id) {
+                        room.stream = msg.params.stream_id;
+                    }
+                }
+                render();
+                break;
             case 'Client.OnNameChanged':
             case 'Server.OnUpdate':
                 refresh();
@@ -223,6 +241,7 @@
     }
 
     function parseServer(server) {
+        streams = (server.streams || []).map(st => st.id);
         const out = [];
         for (const group of server.groups || []) {
             for (const client of group.clients || []) {
@@ -233,6 +252,8 @@
                     percent: client.config?.volume?.percent ?? 0,
                     muted: client.config?.volume?.muted ?? false,
                     connected: client.connected !== false,
+                    groupId: group.id,
+                    stream: group.stream_id,
                 });
             }
         }
@@ -281,6 +302,19 @@
         });
     }
 
+    function switchStream(delta) {
+        const room = rooms[selected];
+        if (!room || !streams.length) return;
+        const idx = Math.max(0, streams.indexOf(room.stream));
+        const next = streams[(idx + delta + streams.length) % streams.length];
+        // Optimistic: every room in the same group follows its group's stream
+        for (const r of rooms) {
+            if (r.groupId === room.groupId) r.stream = next;
+        }
+        render();
+        call('Group.SetStream', { id: room.groupId, stream_id: next });
+    }
+
     function moveSelection(delta) {
         if (!rooms.length) return;
         selected = Math.max(0, Math.min(rooms.length - 1, selected + delta));
@@ -325,7 +359,7 @@
         }
         container.innerHTML = rooms.map((r, i) => `
             <div class="room ${i === selected ? 'selected' : ''} ${r.muted ? 'muted' : ''} ${r.connected ? '' : 'offline'}" data-idx="${i}">
-                <div class="name">${escapeHtml(r.name)}</div>
+                <div class="name">${escapeHtml(r.name)}<span class="stream">${escapeHtml((r.stream || '').replace(/^BeoSound/i, 'BEOSOUND '))}</span></div>
                 <div class="pct">${Math.round(r.percent)}%</div>
                 <div class="bar"><div class="fill" style="width:${r.percent}%"></div></div>
             </div>
@@ -352,8 +386,10 @@
                 adjustSelected(msg.data?.direction === 'clock' ? 1 : -1,
                                msg.data?.speed || 10);
                 break;
-            case 'button':   // GO toggles mute
+            case 'button':   // GO mutes; left/right change the room's source
                 if (msg.button === 'go') toggleMute();
+                else if (msg.button === 'left') switchStream(-1);
+                else if (msg.button === 'right') switchStream(1);
                 break;
             case 'keyboard': // emulator / dev convenience
                 handleKey(msg.key);
@@ -371,6 +407,8 @@
             case 'ArrowLeft':  adjustSelected(-1, 10); break;
             case 'ArrowRight': adjustSelected(1, 10); break;
             case 'Enter':      toggleMute(); break;
+            case '[':          switchStream(-1); break;
+            case ']':          switchStream(1); break;
         }
     }
 
