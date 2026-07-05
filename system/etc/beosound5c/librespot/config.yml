@@ -1,4 +1,4 @@
-device_name: "BeoSound 5c"
+device_name: "BeoSound 1"
 device_type: speaker
 audio_backend: alsa
 device: "default"

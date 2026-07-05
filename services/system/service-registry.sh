@@ -10,6 +10,8 @@ ALL_SERVICES=(
     "beo-player-bluesound.service"
     "beo-player-local.service"
     "beo-librespot.service"
+    "beo-librespot2.service"
+    "beo-librespot3.service"
     "beo-input.service"
     "beo-router.service"
     "beo-masterlink.service"

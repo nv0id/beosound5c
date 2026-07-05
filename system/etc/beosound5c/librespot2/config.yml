@@ -1,0 +1,18 @@
+# Spotify Connect endpoint "BeoSound 2" — plays into ALSA loopback
+# subdevice 1, captured by snapserver as stream "BeoSound2". Any room can
+# be pointed at this stream via snapweb / snapserver JSON-RPC.
+device_name: "BeoSound 2"
+device_type: speaker
+audio_backend: alsa
+device: "plughw:Loopback,0,1"
+bitrate: 320
+# Phone volume slider works (software volume on the stream itself);
+# per-room level is still the snapclient volume on top of it.
+external_volume: false
+initial_volume: 100
+volume_steps: 100
+zeroconf_enabled: true
+credentials:
+  type: zeroconf
+  zeroconf:
+    persist_credentials: true

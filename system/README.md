@@ -71,6 +71,24 @@ pointed at raspberrypi1. Their volume is controlled through snapserver
 JSON-RPC (snapweb, and — on the multiroom-volume branch — the BeoSound
 screen itself).
 
+## Multiple Spotify streams (BeoSound 1/2/3)
+
+Three go-librespot instances run on raspberrypi1, each a separate
+Spotify Connect endpoint feeding its own snapserver stream via ALSA
+loopback subdevices:
+
+- BeoSound 1 — main instance (/etc/beosound5c/librespot, plays ALSA
+  "default" -> hw:Loopback,0,0 -> stream `BeoSound1`). This is the one
+  integrated with the BS5 screen (SPOTIFY view, PLAYING artwork, ring).
+- BeoSound 2 — /etc/beosound5c/librespot2 -> plughw:Loopback,0,1 ->
+  stream `BeoSound2` (beo-librespot2.service). Phone-controlled only.
+- BeoSound 3 — likewise, subdevice 2, stream `BeoSound3`.
+
+Rooms choose a stream in snapweb (client menu -> group -> stream) or
+via JSON-RPC Group.SetStream. Different rooms on different streams =
+different music simultaneously. Instances 2/3 use software volume so
+the phone slider works; per-room level is still the snapclient volume.
+
 ## Memory (1GB pi)
 
 Chromium renders all UI pages in one long-lived renderer; video pages

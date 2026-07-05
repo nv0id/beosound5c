@@ -124,6 +124,20 @@ EOF
         log_warn "No $CONFIG_FILE yet — run the full install first, then re-run snapcast"
     fi
 
+    # ── Extra Spotify Connect endpoints (BeoSound 2/3 -> streams 2/3) ──
+    for n in 2 3; do
+        local LR_DIR="/etc/beosound5c/librespot$n"
+        if [ ! -f "$LR_DIR/config.yml" ]; then
+            mkdir -p "$LR_DIR"
+            cp "$INSTALL_DIR/system/etc/beosound5c/librespot$n/config.yml" "$LR_DIR/"
+            chown -R "$INSTALL_USER":"$INSTALL_USER" "$LR_DIR"
+            log_success "librespot$n config installed (BeoSound $n)"
+        fi
+    done
+    systemctl enable beo-librespot2 beo-librespot3 2>/dev/null || true
+    systemctl restart beo-librespot2 beo-librespot3 2>/dev/null || \
+        log_warn "beo-librespot2/3 need 'install.sh services' first to install units"
+
     # ── Enable + start services ──
     systemctl enable snapserver snapclient
     systemctl restart snapserver snapclient || log_warn "snapcast services need a reboot (snd-aloop)"

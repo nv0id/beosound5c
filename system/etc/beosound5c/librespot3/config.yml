@@ -1,0 +1,16 @@
+# Spotify Connect endpoint "BeoSound 3" — plays into ALSA loopback
+# subdevice 2, captured by snapserver as stream "BeoSound3". Any room can
+# be pointed at this stream via snapweb / snapserver JSON-RPC.
+device_name: "BeoSound 3"
+device_type: speaker
+audio_backend: alsa
+device: "plughw:Loopback,0,2"
+bitrate: 320
+external_volume: false
+initial_volume: 100
+volume_steps: 100
+zeroconf_enabled: true
+credentials:
+  type: zeroconf
+  zeroconf:
+    persist_credentials: true
