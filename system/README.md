@@ -84,6 +84,11 @@ loopback subdevices:
   stream `BeoSound2` (beo-librespot2.service). Phone-controlled only.
 - BeoSound 3 — likewise, subdevice 2, stream `BeoSound3`.
 
+Instances 2/3 need the main instance's stored Spotify credentials
+grafted into their state.json (the installer's snapcast step does
+this) — apps only reliably show cloud-registered devices, so a purely
+zeroconf endpoint stays invisible even though its mDNS is correct.
+
 Rooms choose a stream in snapweb (client menu -> group -> stream) or
 via JSON-RPC Group.SetStream. Different rooms on different streams =
 different music simultaneously. Instances 2/3 use software volume so

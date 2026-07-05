@@ -134,6 +134,26 @@ EOF
             log_success "librespot$n config installed (BeoSound $n)"
         fi
     done
+    # Graft the main instance's stored Spotify credentials into 2/3 —
+    # Spotify apps only reliably list devices registered with the cloud,
+    # and that requires a login. Each instance keeps its own device_id.
+    local MAIN_STATE="/etc/beosound5c/librespot/state.json"
+    if [ -f "$MAIN_STATE" ] && jq -e '.credentials' "$MAIN_STATE" >/dev/null 2>&1; then
+        for n in 2 3; do
+            local ST="/etc/beosound5c/librespot$n/state.json"
+            [ -f "$ST" ] || echo '{}' > "$ST"
+            if ! jq -e '.credentials' "$ST" >/dev/null 2>&1; then
+                jq --slurpfile m "$MAIN_STATE" '.credentials = $m[0].credentials' \
+                    "$ST" > "$ST.new" && mv "$ST.new" "$ST"
+                chown "$INSTALL_USER":"$INSTALL_USER" "$ST"
+                log_success "librespot$n: credentials grafted from main instance"
+            fi
+        done
+    else
+        log_warn "Main librespot has no stored credentials yet — pair BeoSound 1"
+        log_warn "in the Spotify app first, then re-run 'install.sh snapcast'"
+    fi
+
     systemctl enable beo-librespot2 beo-librespot3 2>/dev/null || true
     systemctl restart beo-librespot2 beo-librespot3 2>/dev/null || \
         log_warn "beo-librespot2/3 need 'install.sh services' first to install units"
