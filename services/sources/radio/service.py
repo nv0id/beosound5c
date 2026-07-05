@@ -56,6 +56,21 @@ CURATED_SVERIGE = [
     "8b00bcfc-4d94-11ea-b877-52543be04c81",  # Retro FM Skåne
 ]
 
+# BBC nationals — matched by name against Radio Browser at runtime
+# (names are far more stable than station UUIDs, which get re-registered)
+CURATED_BBC = [
+    "BBC Radio 1",
+    "BBC Radio 2",
+    "BBC Radio 3",
+    "BBC Radio 4",
+    "BBC Radio 4 Extra",
+    "BBC Radio 5 Live",
+    "BBC Radio 6 Music",
+    "BBC Radio 1Xtra",
+    "BBC World Service",
+    "BBC Asian Network",
+]
+
 CURATED_DANMARK = [
     "960f5a18-0601-11e8-ae97-52543be04c81",  # DR P1
     "960f5af4-0601-11e8-ae97-52543be04c81",  # DR P2
@@ -75,6 +90,19 @@ CURATED_DANMARK = [
 ]
 
 # Inline SVG data URIs for flag category icons (Nordic cross, rounded corners)
+FLAG_UK = ("data:image/svg+xml,%3Csvg viewBox='0 0 128 128' "
+           "xmlns='http://www.w3.org/2000/svg'%3E%3CclipPath id='r'%3E"
+           "%3Crect width='128' height='128' rx='20'/%3E%3C/clipPath%3E"
+           "%3Cg clip-path='url(%23r)'%3E"
+           "%3Crect width='128' height='128' fill='%23012169'/%3E"
+           "%3Cpath d='M0 0L128 128M128 0L0 128' stroke='%23fff' stroke-width='26'/%3E"
+           "%3Cpath d='M0 0L128 128M128 0L0 128' stroke='%23C8102E' stroke-width='10'/%3E"
+           "%3Crect x='51' width='26' height='128' fill='%23fff'/%3E"
+           "%3Crect y='51' width='128' height='26' fill='%23fff'/%3E"
+           "%3Crect x='56' width='16' height='128' fill='%23C8102E'/%3E"
+           "%3Crect y='56' width='128' height='16' fill='%23C8102E'/%3E"
+           "%3C/g%3E%3C/svg%3E")
+
 FLAG_SVERIGE = "data:image/svg+xml,%3Csvg viewBox='0 0 128 128' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='128' height='128' rx='20' fill='%23005293'/%3E%3Crect y='52' width='128' height='24' fill='%23FECC02'/%3E%3Crect x='40' y='0' width='24' height='128' fill='%23FECC02'/%3E%3C/svg%3E"
 FLAG_DANMARK = "data:image/svg+xml,%3Csvg viewBox='0 0 128 128' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='128' height='128' rx='20' fill='%23C8102E'/%3E%3Crect y='52' width='128' height='24' fill='white'/%3E%3Crect x='40' y='0' width='24' height='128' fill='white'/%3E%3C/svg%3E"
 
@@ -185,6 +213,10 @@ class RadioService(SourceBase):
                 ttl=CACHE_TTL_STATIONS,
             )
             return self._station_list("Popular", "popular", "", stations)
+
+        if category == "bbc":
+            stations = await self._fetch_curated_bbc()
+            return self._station_list("BBC", "bbc", "", stations)
 
         if category == "sverige":
             stations = await self._fetch_curated("Sweden", CURATED_SVERIGE)
@@ -300,10 +332,8 @@ class RadioService(SourceBase):
             "items": [
                 {"type": "category", "name": "Popular", "id": "popular", "path": "popular",
                  "icon": "star", "color": "#F9CA24"},
-                {"type": "category", "name": "Swedish", "id": "sverige", "path": "sverige",
-                 "image": FLAG_SVERIGE},
-                {"type": "category", "name": "Danish", "id": "danmark", "path": "danmark",
-                 "image": FLAG_DANMARK},
+                {"type": "category", "name": "BBC", "id": "bbc", "path": "bbc",
+                 "image": FLAG_UK},
                 {"type": "category", "name": "Favourites", "id": "favourites", "path": "favourites",
                  "icon": "heart", "color": "#FF6B6B"},
                 {"type": "category", "name": "Countries", "id": "countries", "path": "countries",
@@ -371,6 +401,33 @@ class RadioService(SourceBase):
         except Exception as e:
             log.warning("API %s failed: %s", endpoint, e)
             return cached[1] if cached else []
+
+    async def _fetch_curated_bbc(self) -> list:
+        """Fetch BBC national stations, matched by name (best-voted entry)."""
+        cache_key = "_curated_bbc"
+        now = time.time()
+        cached = self._cache.get(cache_key)
+        if cached and (now - cached[0]) < CACHE_TTL_CURATED:
+            return cached[1]
+
+        all_stations = await self._api_get(
+            "/json/stations/search?name=BBC&countrycode=GB&limit=300&hidebroken=true",
+            ttl=CACHE_TTL_CURATED,
+        ) or []
+
+        def norm(name):
+            return "".join(ch for ch in name.lower() if ch.isalnum())
+
+        picked = []
+        for want in CURATED_BBC:
+            nw = norm(want)
+            exact = [st for st in all_stations if norm(st.get("name", "")) == nw]
+            pool = exact or [st for st in all_stations
+                             if norm(st.get("name", "")).startswith(nw)]
+            if pool:
+                picked.append(max(pool, key=lambda st: st.get("votes", 0)))
+        self._cache[cache_key] = (now, picked)
+        return picked
 
     async def _fetch_curated(self, country: str, uuids: list[str]) -> list:
         """Fetch curated stations by country, filtered and ordered by UUID list."""

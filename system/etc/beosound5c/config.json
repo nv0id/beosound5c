@@ -3,6 +3,7 @@
   "menu": {
     "PLAYING": "playing",
     "SPOTIFY": "spotify",
+    "RADIO": "radio",
     "NEWS": "news",
     "SYSTEM": "system",
     "SECURITY": {
