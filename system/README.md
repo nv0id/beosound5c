@@ -98,11 +98,26 @@ the phone slider works; per-room level is still the snapclient volume.
 
 Chromium renders all UI pages in one long-lived renderer; video pages
 (SURF, camera overlay) software-decode H.264 (no HW decode on Pi 5).
-Defences: capped hls.js buffers, streams stop when pages hide, surf
-pauses after 30 idle minutes, nightly beo-ui restart at 04:30, and
-zram swap (`apt install zram-tools`, /etc/default/zramswap:
-ALGO=zstd PERCENT=60) so pressure lands in fast compressed RAM
-instead of SD-card swap.
+Defences:
+
+- capped hls.js buffers (backBufferLength — default is unbounded on live)
+- pages stop streaming/polling 20s after you navigate away. Detection
+  goes through `web/softarc/page-visibility.js`: parked iframes keep a
+  1024x768 viewport, so in-frame size checks can't tell. Before Nov 2026
+  the check always said "visible" and SURF/SECURITY ran in the
+  background indefinitely.
+- SURF and SECURITY return to PLAYING after `idle_return_s` (config.json,
+  600s) without physical input; surf also pauses itself after 30 min as
+  a backstop
+- `beo-ui-watchdog` probes the UI renderer over DevTools (:9222) every
+  15s and restarts Chromium on an Aw-snap or hang. Check how often:
+  `journalctl -u beo-ui-watchdog | grep -E "not answering|restarting"`
+  (each line logs MemAvailable)
+- nightly full reboot at 04:00 UK time (`beo-reboot.timer`; replaced the
+  04:30 beo-ui-only restart)
+- zram swap (`apt install zram-tools`, /etc/default/zramswap:
+  ALGO=zstd PERCENT=60) so pressure lands in fast compressed RAM
+  instead of SD-card swap.
 
 ## DAC HAT
 

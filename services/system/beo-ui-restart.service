@@ -1,9 +1,0 @@
-[Unit]
-Description=BeoSound5c nightly UI restart (Chromium memory hygiene)
-# A 1GB pi runs all UI pages in one long-lived Chromium renderer; heap
-# growth and fragmentation over multi-day uptimes eventually crash it
-# ("aw snap"). A nightly restart at a dead hour keeps it fresh.
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/systemctl restart beo-ui.service

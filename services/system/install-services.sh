@@ -123,6 +123,8 @@ STALE_SERVICES=(
     "beo-spotify.service"        # renamed to beo-source-spotify
     "beo-spotify-fetch.service"  # removed
     "beo-spotify-fetch.timer"    # removed
+    "beo-ui-restart.service"     # replaced by beo-reboot (full reboot 04:00)
+    "beo-ui-restart.timer"       # replaced by beo-reboot.timer
 )
 echo "🧹 Cleaning up stale services..."
 for svc in "${STALE_SERVICES[@]}"; do
@@ -272,11 +274,14 @@ done
 # Start UI service last (depends on HTTP)
 echo "  🖥️  Starting UI service..."
 start_service beo-ui.service
+echo "  🐕 Starting UI watchdog (Aw-snap recovery)..."
+start_service beo-ui-watchdog.service
 
 # Enable health check timer (auto-recovers failed services every 5 min)
 echo "  🩺 Enabling health check timer..."
 start_service beo-health.timer
-start_service beo-ui-restart.timer
+echo "  🌙 Enabling nightly 04:00 reboot..."
+start_service beo-reboot.timer
 
 echo "Reloading daemon services"
 sudo systemctl daemon-reload
