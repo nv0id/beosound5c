@@ -7,7 +7,8 @@
     "NEWS": "news",
     "SYSTEM": "system",
     "SECURITY": {
-      "url": "softarc/security.html"
+      "url": "softarc/security.html",
+      "idle_return_s": 600
     },
     "VOLUME": {
       "url": "softarc/volume.html",
@@ -16,7 +17,8 @@
     },
     "SURF": {
       "url": "softarc/surf.html",
-      "iframe_input": true
+      "iframe_input": true,
+      "idle_return_s": 600
     }
   },
   "scenes": [

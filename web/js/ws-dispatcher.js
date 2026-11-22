@@ -37,6 +37,12 @@ function processWebSocketEvent(message) {
     const type = message.type;
     const data = message.data;
 
+    // Single seam for "someone is using the device" — drives idle return
+    // from web-stream pages (UIStore._startIdleReturnWatch).
+    if (type === 'laser' || type === 'nav' || type === 'volume' || type === 'button') {
+        uiStore.noteUserActivity?.();
+    }
+
     switch (type) {
         case 'laser':
             processLaserEvent(data);

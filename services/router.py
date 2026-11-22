@@ -80,6 +80,20 @@ DEFAULT_SOURCE_PORTS = {
 }
 
 
+def _positive_seconds(value):
+    """Config value -> int seconds, or None if missing/invalid.
+
+    Config is hand-edited JSON; a typo ("600s", -1, true) should disable
+    the feature with a log line, not reach the UI as garbage.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        logger.warning("Ignoring invalid idle_return_s=%r (want positive seconds)", value)
+        return None
+    return int(value)
+
+
 # ---------------------------------------------------------------------------
 # Source model & registry
 # ---------------------------------------------------------------------------
@@ -668,6 +682,11 @@ class EventRouter:
                 for flag in ("iframe_input", "volume_ring"):
                     if entry_cfg.get(flag):
                         item[flag] = True
+                # idle_return_s – seconds without input before the UI
+                # returns to PLAYING (used by live-stream pages)
+                idle = _positive_seconds(entry_cfg.get("idle_return_s"))
+                if idle:
+                    item["idle_return_s"] = idle
                 items.append(item)
             elif entry_id in STATIC_VIEWS:
                 items.append({"id": entry_id, "title": entry["title"]})
