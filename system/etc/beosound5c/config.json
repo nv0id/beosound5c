@@ -4,10 +4,13 @@
     "PLAYING": "playing",
     "SPOTIFY": "spotify",
     "RADIO": "radio",
-    "NEWS": "news",
-    "SYSTEM": "system",
     "SECURITY": {
       "url": "softarc/security.html",
+      "idle_return_s": 600
+    },
+    "SURF": {
+      "url": "softarc/surf.html",
+      "iframe_input": true,
       "idle_return_s": 600
     },
     "VOLUME": {
@@ -15,11 +18,7 @@
       "iframe_input": true,
       "volume_ring": true
     },
-    "SURF": {
-      "url": "softarc/surf.html",
-      "iframe_input": true,
-      "idle_return_s": 600
-    }
+    "SYSTEM": "system"
   },
   "scenes": [
     {
