@@ -89,6 +89,7 @@
     <div class="security-grid" id="grid"></div>
     <div id="message">LOADING CAMERAS…</div>
 
+    <script src="page-visibility.js"></script>
     <script>
     // =====================================================================
     // Live camera wall. Cameras are discovered from the camera proxy
@@ -103,6 +104,8 @@
     const STALE_MS = 30000;       // mark feed red if no update for 30s
 
     let cameras = [];             // [{id, name, lastUpdate}]
+    let gridGen = 0;              // bumped on every re-render; stale loops exit
+    let retryTimer = null;        // single pending list retry (never stacks)
 
     function msg(text) {
         const el = document.getElementById('message');
@@ -126,19 +129,26 @@
             if (changed) {
                 cameras = list.map(c => ({ ...c, lastUpdate: 0 }));
                 renderGrid();
-                cameras.forEach((c, i) => setTimeout(() => refreshLoop(c), i * 400));
+                const gen = gridGen;
+                cameras.forEach((c, i) => setTimeout(() => refreshLoop(c, gen), i * 400));
             }
             msg('');
         } catch (e) {
             console.error('camera list failed:', e);
             if (!cameras.length) {
                 msg('CAMERAS UNAVAILABLE\nCHECK CAMERA PROXY / PROTECT LINK');
-                setTimeout(loadCameras, 10000);
+                // One retry chain only. Previously every failed 5-min relist
+                // started another 10s chain, so a long VPN outage built up
+                // hundreds of parallel retry loops.
+                if (!retryTimer) {
+                    retryTimer = setTimeout(() => { retryTimer = null; loadCameras(); }, 10000);
+                }
             }
         }
     }
 
     function renderGrid() {
+        gridGen++;
         const grid = document.getElementById('grid');
         grid.innerHTML = cameras.map(c => `
             <div class="camera-feed" id="feed-${c.id}">
@@ -154,16 +164,19 @@
     // The main UI keeps this iframe alive across menu navigation. Don't
     // poll (or decode images) while the page isn't actually visible —
     // saves CPU, RAM, and VPN bandwidth on small pis.
-    function pageVisible() {
-        const r = document.body.getBoundingClientRect();
-        return r.width > 0 && r.height > 0;
-    }
+    // (page-visibility.js — the old body-rect check was always true.)
+    const pageVisible = () => window.BeoPage.isPageVisible();
 
-    function refreshLoop(cam) {
+    // One loop per camera per grid generation. Checking only the <img>
+    // id wasn't enough: a camera that survived a re-render found the new
+    // <img> and kept its old loop running alongside the new one, doubling
+    // snapshot traffic every time the camera list changed.
+    function refreshLoop(cam, gen) {
+        if (gen !== gridGen) return;
         const img = document.getElementById(`img-${cam.id}`);
-        if (!img) return;   // grid re-rendered without this camera — stop loop
+        if (!img) return;
         if (!pageVisible()) {
-            setTimeout(() => refreshLoop(cam), 2000);  // idle until shown again
+            setTimeout(() => refreshLoop(cam, gen), 2000);  // idle until shown again
             return;
         }
         const loader = new Image();
@@ -173,10 +186,10 @@
             const ts = document.getElementById(`ts-${cam.id}`);
             if (ts) ts.textContent = new Date().toLocaleTimeString('en-GB');
             document.getElementById(`feed-${cam.id}`)?.classList.remove('stale');
-            setTimeout(() => refreshLoop(cam), REFRESH_MS);
+            setTimeout(() => refreshLoop(cam, gen), REFRESH_MS);
         };
         loader.onerror = () => {
-            setTimeout(() => refreshLoop(cam), REFRESH_MS * 2);  // back off
+            setTimeout(() => refreshLoop(cam, gen), REFRESH_MS * 2);  // back off
         };
         loader.src = `${PROXY}/camera/snapshot?id=${encodeURIComponent(cam.id)}&t=${Date.now()}`;
     }
