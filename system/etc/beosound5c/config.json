@@ -84,5 +84,9 @@
   },
   "showing": {
     "entity_id": "media_player.loft_apple_tv"
+  },
+  "beo6": {
+    "source": "spotify",
+    "serial": ""
   }
 }
