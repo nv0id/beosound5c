@@ -94,6 +94,24 @@ via JSON-RPC Group.SetStream. Different rooms on different streams =
 different music simultaneously. Instances 2/3 use software volume so
 the phone slider works; per-room level is still the snapclient volume.
 
+## AirPlay
+
+snapserver runs shairport-sync as a fifth stream, "AirPlay". It shows up
+on iPhone/iPad/Mac as an AirPlay speaker called **BeoSound**; pick the
+rooms with the VOLUME page (left/right switches a room's stream) or
+snapweb. The distro `shairport-sync.service` stays disabled; snapserver
+owns the process.
+
+Limits (Trixie ships shairport-sync 4.3.x = AirPlay 1 only):
+- one sender at a time; it appears as a plain AirPlay speaker, not an
+  AirPlay 2 one, so it can't be grouped with HomePods in the iOS picker
+- Apple TV: tvOS has had problems sending to AirPlay 1 receivers on
+  wired networks since tvOS 17. And for TV/video audio, Snapcast adds
+  its own ~1s buffer on top of AirPlay's latency, so lips won't match.
+  Fine for music from the Apple TV, not for watching things.
+- AirPlay 2 would need shairport-sync 5.x + nqptp (Debian testing,
+  not Trixie) and isn't verified with snapserver's airplay source.
+
 ## Memory (1GB pi)
 
 Chromium renders all UI pages in one long-lived renderer; video pages

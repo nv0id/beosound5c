@@ -8,6 +8,7 @@
 #     by snapserver and streamed to snapclients in every room
 #   - local snapclient playing to the DAC HAT
 #   - snapweb (phone UI) if a .deb is available
+#   - AirPlay receiver (shairport-sync, launched by snapserver)
 #
 # Run via:  sudo ./install/install.sh snapcast
 #
@@ -19,7 +20,11 @@ install_snapcast() {
 
     # ── Packages ──
     log_info "Installing snapserver and snapclient..."
-    apt-get install -y snapserver snapclient
+    apt-get install -y snapserver snapclient shairport-sync
+    # snapserver launches shairport-sync itself for the AirPlay stream.
+    # The package's own service would take port 5000 and advertise a
+    # second, separate "BeoSound" receiver — keep it off.
+    systemctl disable --now shairport-sync 2>/dev/null || true
 
     # ── ALSA loopback module ──
     log_info "Configuring ALSA loopback (snd-aloop)..."

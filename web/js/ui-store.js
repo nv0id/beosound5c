@@ -342,9 +342,12 @@ class UIStore {
         // Fetch immediately
         this.fetchAppleTVMediaInfo();
 
-        // Then refresh every 5 seconds
+        // Then refresh every 5 seconds — only while SHOWING is on screen.
+        // It needs Home Assistant (showing.entity_id); without that every
+        // poll is a wasted request, and most installs don't have SHOWING
+        // in the menu at all.
         setInterval(() => {
-            this.fetchAppleTVMediaInfo();
+            if (this.currentRoute === 'menu/showing') this.fetchAppleTVMediaInfo();
         }, 5000);
     }
 
