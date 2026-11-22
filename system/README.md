@@ -115,9 +115,17 @@ Defences:
   (each line logs MemAvailable)
 - nightly full reboot at 04:00 UK time (`beo-reboot.timer`; replaced the
   04:30 beo-ui-only restart)
-- zram swap (`apt install zram-tools`, /etc/default/zramswap:
-  ALGO=zstd PERCENT=60) so pressure lands in fast compressed RAM
-  instead of SD-card swap.
+- zram swap only, no SD-card swap. Trixie manages swap with rpi-swap
+  (not dphys-swapfile or zram-tools; don't install zram-tools, it
+  fights rpi-swap over /dev/zram0). Drop-in
+  /etc/rpi/swap.conf.d/bs5c-swap.conf:
+
+      [Main]
+      Mechanism=zram
+
+  Check with `swapon --show`: only /dev/zram0. Until Nov 2026 this
+  drop-in said Mechanism=swapfile with a 2GB /var/swap, which had
+  ~700MB of Chromium paged out to the SD card after 10 days' uptime.
 
 ## DAC HAT
 
