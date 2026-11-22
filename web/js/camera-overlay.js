@@ -16,6 +16,11 @@ const CameraOverlayManager = {
     cameras: [],
     players: {},          // cam id -> Hls instance
     hlsRetries: {},       // cam id -> retry count
+    // Bumped on every show()/hide(). Async work (camera discovery, HLS
+    // retry timers) captures it and bails if it no longer matches, so a
+    // quick dismiss/re-show can't leave an orphaned Hls player decoding
+    // into a detached <video> (each one holds a decoder + buffers).
+    session: 0,
 
     // Configuration
     config: {
@@ -69,17 +74,21 @@ const CameraOverlayManager = {
             this.init();
         }
 
+        // Re-show while already open (HA trigger + GO press): tear down the
+        // current players first, buildFeeds() would otherwise overwrite
+        // this.players[id] and leak the old instances.
+        if (this.isActive) this.teardownPlayers();
+
+        const session = ++this.session;
         this.currentData = data;
         this.isActive = true;
 
         // Cameras: explicit > UniFi Protect discovery > legacy AppConfig
-        if (data.cameras) {
-            this.cameras = data.cameras;
-        } else {
-            this.cameras = await this.discoverCameras();
-        }
+        const cameras = data.cameras ? data.cameras : await this.discoverCameras();
+        if (session !== this.session || !this.isActive) return;  // dismissed/re-shown meanwhile
+        this.cameras = cameras;
 
-        this.buildFeeds();
+        this.buildFeeds(session);
         this.overlayElement.classList.add('visible');
         this.startTimeout();
 
@@ -103,7 +112,7 @@ const CameraOverlayManager = {
         return this.defaultCameras;
     },
 
-    buildFeeds() {
+    buildFeeds(session) {
         const feeds = this.overlayElement.querySelector('#camera-feeds');
         feeds.innerHTML = this.cameras.map((cam, i) => `
             <div class="camera-feed-wrapper">
@@ -122,7 +131,7 @@ const CameraOverlayManager = {
             // Protect cameras (have an id) get live video; HA entities get snapshots
             if (cam.id && window.Hls && !window.EmulatorModeManager?.isActive) {
                 this.hlsRetries[cam.id] = 0;
-                this.startVideo(container, cam);
+                this.startVideo(container, cam, session);
             } else {
                 this.startSnapshots(container, cam);
             }
@@ -131,8 +140,8 @@ const CameraOverlayManager = {
 
     // ── Live video via HLS ──
 
-    startVideo(container, cam) {
-        if (!this.isActive) return;
+    startVideo(container, cam, session) {
+        if (!this.isActive || session !== this.session) return;
         const video = container.querySelector('video');
         const loading = container.querySelector('.camera-loading');
         const url = `${this.config.base}/camera/hls/${encodeURIComponent(cam.id)}/playlist.m3u8`;
@@ -155,13 +164,13 @@ const CameraOverlayManager = {
         hls.on(Hls.Events.ERROR, (evt, errData) => {
             if (!errData.fatal) return;
             hls.destroy();
-            delete this.players[cam.id];
+            if (this.players[cam.id] === hls) delete this.players[cam.id];
             const tries = ++this.hlsRetries[cam.id];
-            if (tries <= this.config.hlsMaxRetries && this.isActive) {
+            if (tries <= this.config.hlsMaxRetries && this.isActive && session === this.session) {
                 // ffmpeg warming up (503s) — retry shortly
                 loading.textContent = 'Connecting…';
                 loading.style.display = 'flex';
-                setTimeout(() => this.startVideo(container, cam), 1500);
+                setTimeout(() => this.startVideo(container, cam, session), 1500);
             } else {
                 console.warn(`[CAMERA] HLS failed for ${cam.title} — snapshot fallback`);
                 video.style.display = 'none';
@@ -243,18 +252,9 @@ const CameraOverlayManager = {
         if (!this.isActive) return;
 
         this.isActive = false;
+        this.session++;           // invalidate pending retries/discovery
         this.clearTimeout();
-        this.stopCameraRefresh();
-
-        // Tear down video players and tell beo-input to stop the remuxes
-        // (frees VPN bandwidth immediately instead of waiting for the reaper)
-        for (const [id, hls] of Object.entries(this.players)) {
-            try { hls.destroy(); } catch (e) { /* ignore */ }
-            fetch(`${this.config.base}/camera/hls/${encodeURIComponent(id)}/stop`)
-                .catch(() => {});
-        }
-        this.players = {};
-        this.hlsRetries = {};
+        this.teardownPlayers();
 
         this.overlayElement.classList.remove('visible');
         this.overlayElement.querySelectorAll('img.camera-feed').forEach(img => {
@@ -269,6 +269,19 @@ const CameraOverlayManager = {
         if (window.uiStore?.logWebsocketMessage) {
             window.uiStore.logWebsocketMessage('Camera overlay dismissed');
         }
+    },
+
+    // Destroy players + snapshot timer and tell beo-input to stop the
+    // remuxes (frees VPN bandwidth now instead of waiting for the reaper).
+    teardownPlayers() {
+        this.stopCameraRefresh();
+        for (const [id, hls] of Object.entries(this.players)) {
+            try { hls.destroy(); } catch (e) { /* ignore */ }
+            fetch(`${this.config.base}/camera/hls/${encodeURIComponent(id)}/stop`)
+                .catch(() => {});
+        }
+        this.players = {};
+        this.hlsRetries = {};
     },
 
     startTimeout() {

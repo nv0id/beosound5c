@@ -1,0 +1,21 @@
+[Unit]
+Description=BeoSound5c UI watchdog (restarts Chromium on Aw-snap / hung renderer)
+After=beo-ui.service
+# Stops/restarts with the UI; started whenever beo-ui is (see [Install])
+PartOf=beo-ui.service
+
+[Service]
+Type=simple
+User=__USER__
+Group=__USER__
+WorkingDirectory=__HOME__/beosound5c/services
+ExecStart=/usr/bin/python3 __HOME__/beosound5c/services/ui_watchdog.py
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+# Tiny process on a 1GB box: cap it so a bug here can't add memory pressure
+MemoryMax=64M
+
+[Install]
+WantedBy=beo-ui.service
