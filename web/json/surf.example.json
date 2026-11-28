@@ -1,0 +1,9 @@
+{
+  "_comment": "Copy to web/json/surf.json on the device (not committed). cams[].path is the Surfline CDN path proxied by beo-input (/surf/hls<path>); lat/lon drive the open-meteo conditions panel.",
+  "lat": 50.0,
+  "lon": -5.0,
+  "cams": [
+    { "key": "spot1", "label": "Spot One", "path": "/region/spot-one/playlist.m3u8" },
+    { "key": "spot2", "label": "Spot Two", "path": "/region/spot-two/playlist.m3u8" }
+  ]
+}

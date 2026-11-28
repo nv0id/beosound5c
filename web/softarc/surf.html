@@ -91,7 +91,7 @@
 </head>
 <body>
     <video id="video" muted autoplay playsinline></video>
-    <div id="cam-label">Spot One</div>
+    <div id="cam-label"></div>
     <div id="conditions"></div>
     <div id="message">CONNECTING…</div>
 
@@ -99,27 +99,24 @@
     <script src="../js/hls.min.js"></script>
     <script>
     // =====================================================================
-    // SURF — live Spot One surf cam + current conditions.
+    // SURF — live surf cams + current conditions.
+    //
+    // Cams and location live in web/json/surf.json on the device (not in git;
+    // see web/json/surf.example.json). Without it the page says so.
     //
     // Video: Surfline HLS cams proxied by beo-input (/surf/hls/...), which
     // adds the referer headers the CDN requires. Nav wheel / buttons cycle
     // between cams. Conditions from open-meteo (no key needed).
     //
-    // Memory discipline (1 GB pi, lessons from the Spot One kiosk script):
+    // Memory discipline (1 GB pi, lessons from an earlier kiosk script):
     // tight hls.js buffer caps — the default back-buffer on live streams
     // is UNBOUNDED and will eat RAM for as long as the stream plays — and
     // the stream is fully destroyed after 20s hidden, restarted on show.
     // =====================================================================
 
     const BASE = `http://${location.hostname || 'localhost'}:8767`;
-    const CAMS = [
-        // CDN paths have no /hls prefix — that was the kiosk proxy's local
-        // route prefix, stripped before forwarding (confirmed working
-        // request: https://hls.cdn-surfline.com/ireland/spot-one/playlist.m3u8)
-        { key: 'spot1',    label: 'Spot One',    path: '/ireland/spot-one/playlist.m3u8' },
-        { key: 'spot2', label: 'Spot Two', path: '/ireland/spot-two/playlist.m3u8' },
-        { key: 'spot3',    label: 'Spot Three',    path: '/ireland/spot-three/playlist.m3u8' },
-    ];
+    // Filled from ../json/surf.json — see surf.example.json
+    let CAMS = [];
     const HLS_CONFIG = {
         manifestLoadingMaxRetry: 8,
         levelLoadingMaxRetry: 8,
@@ -129,7 +126,7 @@
         backBufferLength: 4,        // critical: default is Infinity on live
         liveSyncDurationCount: 3,
     };
-    const LAT = 50.0, LON = -5.0;
+    let LAT = null, LON = null;
     const HIDDEN_STOP_MS = 20000;
     // Backstop only: the main UI returns to PLAYING after idle_return_s
     // (config.json) and the stream then stops via HIDDEN_STOP_MS. This
@@ -159,6 +156,7 @@
 
     function startStream() {
         if (hls) return;
+        if (!CAMS.length) { msg('SURF NOT CONFIGURED — SEE surf.example.json'); return; }
         const cam = CAMS[camIndex];
         msg('CONNECTING…');
         hls = new Hls(HLS_CONFIG);
@@ -186,6 +184,7 @@
     }
 
     function switchCam(delta) {
+        if (!CAMS.length) return;
         camIndex = (camIndex + delta + CAMS.length) % CAMS.length;
         document.getElementById('cam-label').textContent = CAMS[camIndex].label;
         stopStream();
@@ -244,8 +243,23 @@
             console.warn('conditions failed:', e);
         }
     }
-    loadConditions();
-    setInterval(loadConditions, 10 * 60 * 1000);
+    // ── Site config (device-local, kept out of git) ──
+    const configReady = fetch('../json/surf.json', { cache: 'no-store' })
+        .then(r => r.ok ? r.json() : Promise.reject(r.status))
+        .then(cfg => {
+            CAMS = Array.isArray(cfg.cams) ? cfg.cams : [];
+            LAT = cfg.lat ?? null;
+            LON = cfg.lon ?? null;
+            if (CAMS.length) document.getElementById('cam-label').textContent = CAMS[0].label || '';
+        })
+        .catch(() => { CAMS = []; });
+
+    configReady.then(() => {
+        if (LAT !== null && LON !== null) {
+            loadConditions();
+            setInterval(loadConditions, 10 * 60 * 1000);
+        }
+    });
 
     // ── Input: postMessage from parent (wheel / buttons) ──
 
@@ -289,7 +303,7 @@
     // Chromium reloads an iframe whenever it is moved in the DOM, and the
     // main UI moves this one into the off-screen park on every navigation
     // away. So this script also runs while parked: only start if shown.
-    if (pageVisible()) startStream();
+    configReady.then(() => { if (pageVisible()) startStream(); });
     </script>
 </body>
 </html>

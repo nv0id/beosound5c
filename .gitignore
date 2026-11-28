@@ -49,3 +49,6 @@ web/json/config.json
 web/json/*_playlists.json
 web/json/*_digit_playlists.json
 web/json/playlists_with_tracks.json
+
+# Device-local site details (surf cams / location)
+web/json/surf.json
