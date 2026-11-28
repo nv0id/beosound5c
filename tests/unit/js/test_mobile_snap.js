@@ -73,3 +73,29 @@ describe('streamLabel', () => {
     it('uppercases others', () => assert.equal(streamLabel('AirPlay'), 'AIRPLAY'));
     it('handles empty', () => assert.equal(streamLabel(''), ''));
 });
+
+describe('makeThrottle', () => {
+    const { makeThrottle } = require('../../../web/mobile/js/snap.js');
+    const { mock } = require('node:test');
+
+    it('sends at most once per window during a continuous drag, then the last value', () => {
+        mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+        const sent = [];
+        const t = makeThrottle(v => sent.push(v), 50);
+        for (let v = 1; v <= 30; v++) { t(v); mock.timers.tick(16); }   // ~480 ms drag
+        mock.timers.tick(100);
+        mock.timers.reset();
+        assert.ok(sent.length >= 8 && sent.length <= 12, `sent ${sent.length}`);
+        assert.equal(sent[0], 1);                 // leading edge: room reacts immediately
+        assert.equal(sent[sent.length - 1], 30);  // trailing edge: final value lands
+    });
+    it('sends a single isolated call straight away', () => {
+        mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+        const sent = [];
+        makeThrottle(v => sent.push(v), 50)(7);
+        assert.deepEqual(sent, [7]);
+        mock.timers.tick(100);
+        assert.deepEqual(sent, [7]);
+        mock.timers.reset();
+    });
+});

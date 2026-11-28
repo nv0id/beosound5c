@@ -26,23 +26,44 @@
         try { return card(title, await fn()); } catch (e) { return card(title, unavailable); }
     }
 
-    async function refresh() {
-        const parts = await Promise.all([
-            section('SYSTEM', async () => {
+    // SYSTEM info runs several blocking subprocesses inside beo-input (which
+    // also drives the BS5 wheel), so it's fetched on open and once a minute only.
+    let systemHtml = null, systemAt = 0;
+    async function systemCard() {
+        if (!systemHtml || Date.now() - systemAt > 60000) {
+            systemAt = Date.now();
+            systemHtml = await section('SYSTEM', async () => {
                 const s = await Beo.postJson('/api/input/webhook', { command: 'status' });
                 return dl(SYSTEM_KEYS.map(([k, label]) => [label, s[k]]));
-            }),
-            section('AUDIO', async () => {
-                const r = await Beo.getJson('/api/router/status');
-                const m = r.media || {};
-                return dl([['SOURCE', r.active_source_name || r.active_source || 'NONE'],
-                           ['NOW PLAYING', [m.artist, m.title].filter(Boolean).join(' — ')],
-                           ['VOLUME', r.volume], ['OUTPUT', r.output_device]]);
-            }),
-            section('PLAYER', async () => dl(scalars(await Beo.getJson('/api/player/status')))),
-            section('SPOTIFY', async () => dl(scalars(await Beo.getJson('/api/spotify/status')))),
-        ]);
-        if (cardsEl) cardsEl.innerHTML = parts.join('');
+            });
+        }
+        return systemHtml;
+    }
+
+    // Each card renders as soon as its own request settles, so one slow
+    // service doesn't hold the others on LOADING.
+    const CARDS = [
+        () => systemCard(),
+        () => section('AUDIO', async () => {
+            const r = await Beo.getJson('/api/router/status');
+            const m = r.media || {};
+            return dl([['SOURCE', r.active_source_name || r.active_source || 'NONE'],
+                       ['NOW PLAYING', [m.artist, m.title].filter(Boolean).join(' — ')],
+                       ['VOLUME', r.volume], ['OUTPUT', r.output_device]]);
+        }),
+        () => section('PLAYER', async () => dl(scalars(await Beo.getJson('/api/player/status')))),
+        () => section('SPOTIFY', async () => dl(scalars(await Beo.getJson('/api/spotify/status')))),
+    ];
+
+    function refresh() {
+        if (!cardsEl) return Promise.resolve();
+        if (cardsEl.children.length !== CARDS.length) {
+            cardsEl.innerHTML = ['SYSTEM', 'AUDIO', 'PLAYER', 'SPOTIFY']
+                .map(t => `<div>${card(t, '<div class="empty">LOADING…</div>')}</div>`).join('');
+        }
+        return Promise.all(CARDS.map((fn, i) => fn().then(html => {
+            if (cardsEl.children[i]) cardsEl.children[i].innerHTML = html;
+        })));
     }
 
     function restart(target, btn) {
@@ -53,14 +74,14 @@
 
     Beo.registerTab('system', {
         mount(el) {
-            el.innerHTML = '<div class="cards"><div class="empty">LOADING…</div></div>' +
+            el.innerHTML = '<div class="cards"></div>' +
                 '<h2>ACTIONS</h2><button class="btn" data-t="all"></button><button class="btn" data-t="system"></button>';
             cardsEl = el.querySelector('.cards');
             const [svc, boot] = el.querySelectorAll('.btn');
             Beo.confirmTap(svc, 'RESTART SERVICES', () => restart('all', svc));
             Beo.confirmTap(boot, 'REBOOT', () => restart('system', boot));
         },
-        show() { refresh(); poll = setInterval(refresh, 10000); },
-        hide() { clearInterval(poll); poll = null; },
+        show() { systemHtml = null; if (poll) poll(); poll = Beo.poller(refresh, 10000); },
+        hide() { if (poll) poll(); poll = null; },
     });
 })();

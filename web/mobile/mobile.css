@@ -99,7 +99,7 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 /* ── System ── */
 dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; font-size: 14px; }
 dt { color: var(--dim); letter-spacing: 1px; font-size: 12px; padding-top: 2px; }
-dd { text-align: right; overflow-wrap: anywhere; }
+dd { text-align: right; overflow-wrap: anywhere; min-width: 0; }
 .btn {
     display: block; width: 100%; min-height: 52px; margin-bottom: 10px;
     border: 1px solid var(--line); border-radius: 10px; background: transparent;
@@ -123,4 +123,4 @@ dd { text-align: right; overflow-wrap: anywhere; }
 #tabbar button.on { color: #fff; }
 
 /* ── Sources: room stream picker ── */
-.room-src .label { font-size: 20px; letter-spacing: 1px; }
+.room-src .label { font-size: 20px; letter-spacing: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

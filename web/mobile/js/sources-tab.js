@@ -28,6 +28,11 @@
 
     function renderRooms(state) {
         if (!roomsEl) return;
+        // Volume changes don't affect this view — skip them so a chip tap
+        // isn't lost to a rebuild while someone turns the BS5 wheel.
+        const sig = state.streams.join(',') + '|' + state.rooms.map(r => [r.id, r.name, r.groupId, r.stream].join('\u0000')).join('\u0001');
+        if (roomsEl.dataset.sig === sig) return;
+        roomsEl.dataset.sig = sig;
         if (!state.rooms.length) { roomsEl.innerHTML = '<div class="empty">NO ROOMS FOUND</div>'; return; }
         roomsEl.innerHTML = state.rooms.map(r => `
             <div class="card room-src" data-group="${Beo.esc(r.groupId)}">
@@ -40,7 +45,7 @@
 
     Beo.registerTab('sources', {
         mount(el) {
-            el.innerHTML = '<h2>BEOSOUND 5 SOURCE</h2><div class="bs"></div><h2>ROOMS</h2><div class="rooms"></div>';
+            el.innerHTML = '<h2>BEOSOUND 5 SOURCE</h2><div class="bs"><div class="empty">LOADING…</div></div><h2>ROOMS</h2><div class="rooms"></div>';
             bsEl = el.querySelector('.bs');
             roomsEl = el.querySelector('.rooms');
             bsEl.addEventListener('click', async (e) => {
@@ -48,7 +53,9 @@
                 const id = row.dataset.src;
                 list = list.map(s => ({ ...s, active: s.id === id }));   // optimistic
                 renderBs();
-                try { await Beo.postJson(Beo.SOURCE_PATHS[id] + '/command', { action: 'activate' }); }
+                // Same path as a physical source button: the router skips it if
+                // already playing, wakes the screen and powers the speakers.
+                try { await Beo.postJson('/api/router/event', { action: id, device_type: 'Audio' }); }
                 catch (err) { Beo.setStatus('COULD NOT SWITCH SOURCE', true); }
                 setTimeout(refreshBs, 800);
             });
@@ -58,7 +65,7 @@
             });
             Beo.onSnap(renderRooms);
         },
-        show() { refreshBs(); poll = setInterval(refreshBs, 5000); },
-        hide() { clearInterval(poll); poll = null; },
+        show() { if (poll) poll(); poll = Beo.poller(refreshBs, 5000); },
+        hide() { if (poll) poll(); poll = null; },
     });
 })();

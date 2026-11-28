@@ -13,6 +13,7 @@ install_mobile() {
     log_section "Installing phone web app (nginx)"
 
     if ! command -v nginx >/dev/null 2>&1; then
+        apt-get update
         apt-get install -y nginx-light 2>/dev/null || apt-get install -y nginx
     fi
 

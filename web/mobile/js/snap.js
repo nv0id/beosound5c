@@ -47,6 +47,18 @@
         return String(id || '').replace(/^BeoSound\s*(\d+)/i, 'BeoSound $1').toUpperCase();
     }
 
+    // Leading + trailing throttle: fires at once, then at most every `ms`
+    // while calls keep coming, and always delivers the last value.
+    function makeThrottle(fn, ms) {
+        let last = -Infinity, timer = null, latest;
+        return function (v) {
+            latest = v;
+            const wait = ms - (Date.now() - last);
+            if (wait <= 0 && !timer) { last = Date.now(); fn(v); return; }
+            if (!timer) timer = setTimeout(() => { timer = null; last = Date.now(); fn(latest); }, Math.max(wait, 0));
+        };
+    }
+
     // ── Browser client ──
     function createSnapClient({ url, onState, onStatus }) {
         const RECONNECT_MS = 3000;
@@ -72,13 +84,21 @@
             retry = setTimeout(() => { retry = null; connect(); }, RECONNECT_MS);
         }
         function connect() {
-            if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+            if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+                if (ws.readyState === WebSocket.OPEN) status('');
+                return;
+            }
             status('CONNECTING…');
-            try { ws = new WebSocket(url); } catch (e) { return schedule(); }
-            ws.onopen = () => { status(''); refresh(); };
-            ws.onclose = schedule;
-            ws.onerror = () => { try { ws.close(); } catch (e) {} };
-            ws.onmessage = (ev) => {
+            for (const k of Object.keys(pending)) delete pending[k];
+            let sock;
+            try { sock = new WebSocket(url); } catch (e) { return schedule(); }
+            ws = sock;
+            // Handlers ignore events from a socket we've already replaced
+            sock.onopen = () => { if (sock === ws) probe(); };
+            sock.onclose = () => { if (sock === ws) schedule(); };
+            sock.onerror = () => { try { sock.close(); } catch (e) {} };
+            sock.onmessage = (ev) => {
+                if (sock !== ws) return;
                 let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
                 if (msg.id != null && pending[msg.id]) {
                     const h = pending[msg.id]; delete pending[msg.id];
@@ -92,13 +112,35 @@
             };
         }
 
+        // Ask for status and only call the link healthy once snapserver answers.
+        // No answer within 2.5 s (e.g. a socket left half-dead after the phone
+        // slept) → drop it and go round the reconnect loop.
+        function probe() {
+            const sock = ws;
+            const watchdog = setTimeout(() => {
+                if (ws !== sock) return;
+                ws = null;
+                try { sock.close(); } catch (e) {}
+                schedule();
+            }, 2500);
+            call('Server.GetStatus', {}, (res) => {
+                clearTimeout(watchdog);
+                if (ws !== sock) return;
+                status('');
+                client.state = parseServer(res.server); emit();
+            });
+        }
+        function checkAlive() {
+            if (ws && ws.readyState === WebSocket.OPEN) { probe(); return; }
+            clearTimeout(retry); retry = null; connect();
+        }
+
         function sendVolume(room) {
             call('Client.SetVolume', { id: room.id,
                 volume: { percent: Math.round(room.percent), muted: room.muted } });
         }
         client.setVolume = (room) => {
-            clearTimeout(timers[room.id]);
-            timers[room.id] = setTimeout(() => { delete timers[room.id]; sendVolume(room); }, 50);
+            (timers[room.id] = timers[room.id] || makeThrottle(sendVolume, 50))(room);
         };
         client.setMute = (room, muted) => { room.muted = muted; sendVolume(room); };
         client.setStream = (groupId, streamId) => {
@@ -109,16 +151,14 @@
         };
 
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState !== 'visible') return;
-            if (ws && ws.readyState === WebSocket.OPEN) refresh();
-            else { clearTimeout(retry); retry = null; connect(); }
+            if (document.visibilityState === 'visible') checkAlive();
         });
 
         connect();
         return client;
     }
 
-    const api = { parseServer, applyNotification, streamLabel, createSnapClient };
+    const api = { parseServer, applyNotification, streamLabel, makeThrottle, createSnapClient };
     if (typeof module !== 'undefined') module.exports = api;
     if (typeof window !== 'undefined') window.Beo = Object.assign(window.Beo || {}, api);
 })();

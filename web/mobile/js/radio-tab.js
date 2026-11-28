@@ -31,7 +31,11 @@
             loaded = true;
             render();
         } catch (e) {
-            root.innerHTML = `<h2>${Beo.esc(here.name.toUpperCase())}</h2><div class="empty">RADIO UNAVAILABLE</div>`;
+            loaded = false;      // next visit to the tab tries again
+            const back = stack.length > 1
+                ? `<button class="row back"><i class="ph ph-caret-left"></i><span class="label">${Beo.esc(stack[stack.length - 2].name)}</span></button>` : '';
+            root.innerHTML = `<h2>${Beo.esc(here.name.toUpperCase())}</h2>${back}` +
+                '<button class="row retry"><i class="ph ph-arrows-clockwise"></i><span class="label">RADIO UNAVAILABLE — TAP TO RETRY</span></button>';
         }
     }
 
@@ -41,12 +45,19 @@
             el.addEventListener('click', async (e) => {
                 const btn = e.target.closest('.row'); if (!btn) return;
                 if (btn.classList.contains('back')) { stack.pop(); load(); return; }
+                if (btn.classList.contains('retry')) { load(); return; }
                 const it = items[+btn.dataset.i]; if (!it) return;
                 if (it.kind === 'category') { stack.push({ path: it.path, name: it.name }); load(); window.scrollTo(0, 0); return; }
                 playing = it.stationuuid;
                 render();
-                try { await Beo.postJson('/api/radio/command', { command: 'play_station', stationuuid: it.stationuuid }); }
-                catch (err) { playing = null; render(); Beo.setStatus('COULD NOT PLAY STATION', true); }
+                try {
+                    // The radio service resolves play_station against the list it
+                    // browsed last (the kiosk may have browsed since) — re-browse ours first.
+                    const here = stack[stack.length - 1];
+                    await Beo.getJson('/api/radio/browse?path=' + encodeURIComponent(here.path));
+                    const res = await Beo.postJson('/api/radio/command', { command: 'play_station', stationuuid: it.stationuuid });
+                    if (res.status === 'error') throw new Error(res.message || 'error');
+                } catch (err) { playing = null; render(); Beo.setStatus('COULD NOT PLAY STATION', true); }
             });
         },
         show() { if (!loaded) load(); },

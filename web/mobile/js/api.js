@@ -12,10 +12,27 @@
         const t = await resp.text();
         return t ? JSON.parse(t) : {};
     }
-    Beo.getJson = (path) => fetch(path, { cache: 'no-store' }).then(json);
-    Beo.postJson = (path, body) => fetch(path, {
+    // Every request gives up after 6 s so one hung service can't tie up
+    // the browser's handful of connections and stall the other tabs.
+    const TIMEOUT_MS = 6000;
+    function timedFetch(path, opts) {
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+        return fetch(path, { ...opts, signal: ctl.signal }).then(json).finally(() => clearTimeout(t));
+    }
+    Beo.getJson = (path) => timedFetch(path, { cache: 'no-store' });
+    Beo.postJson = (path, body) => timedFetch(path, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body || {}) }).then(json);
+        body: JSON.stringify(body || {}) });
+
+    // setInterval that never overlaps itself: skips a tick while the last run is still going.
+    Beo.poller = (fn, ms) => {
+        let busy = false;
+        const tick = async () => { if (busy) return; busy = true; try { await fn(); } finally { busy = false; } };
+        tick();
+        const id = setInterval(tick, ms);
+        return () => clearInterval(id);
+    };
 
     // First tap arms the button for 3s, second tap runs fn.
     Beo.confirmTap = (el, label, fn) => {

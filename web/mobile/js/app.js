@@ -41,5 +41,10 @@
         let saved = null;
         try { saved = localStorage.getItem('beo-tab'); } catch (e) {}
         show(tabs[saved] ? saved : 'volume');
+        // Stop tab polling while the phone is locked / app in background
+        document.addEventListener('visibilitychange', () => {
+            const t = tabs[current]; if (!t) return;
+            if (document.hidden) { t.hide && t.hide(); } else { t.show && t.show(); }
+        });
     };
 })();

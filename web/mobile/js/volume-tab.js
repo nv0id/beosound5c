@@ -22,11 +22,16 @@
 
     function render(state) {
         if (!root) return;
-        if (!state.rooms.length) { root.innerHTML = '<div class="empty">NO ROOMS FOUND</div>'; return; }
-        const ids = state.rooms.map(r => r.id).join('|');
-        if (root.dataset.ids !== ids) {           // room list changed — full rebuild
+        if (!state.rooms.length) {
+            root.innerHTML = '<div class="empty">NO ROOMS FOUND</div>';
+            root.dataset.sig = '';
+            return;
+        }
+        // Rebuild when rooms come/go or get renamed; otherwise patch in place
+        const sig = state.rooms.map(r => r.id + '\u0000' + r.name).join('\u0001');
+        if (root.dataset.sig !== sig) {
             root.innerHTML = state.rooms.map(card).join('');
-            root.dataset.ids = ids;
+            root.dataset.sig = sig;
             return;
         }
         for (const r of state.rooms) {            // same rooms — patch in place
