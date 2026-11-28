@@ -3,6 +3,8 @@ import asyncio, threading, json, time, sys
 import hid, websockets
 import subprocess
 import os
+import re
+import shutil
 import logging
 import aiohttp
 from aiohttp import web, ClientSession
@@ -488,6 +490,10 @@ async def refresh_spotify_playlists(ws):
 
 async def handle_camera_stream(request):
     """Proxy camera stream from Home Assistant to avoid CORS issues."""
+    cam_id = request.query.get('id')
+    if cam_id and PROTECT_HOST:
+        # No MJPEG via the Protect integration API — serve a snapshot
+        return await protect_snapshot_response(cam_id)
     ha_url = cfg("home_assistant", "url", default="http://homeassistant.local:8123")
     ha_token = os.getenv('HA_TOKEN', '')
 
@@ -532,8 +538,296 @@ async def handle_camera_stream(request):
             headers={'Access-Control-Allow-Origin': '*'}
         )
 
+# ——— UniFi Protect (SECURITY camera wall) ———
+# Official Protect Integration API (UniFi OS 4+ / Protect 5+), API-key auth.
+# Configured via /etc/beosound5c/secrets.env:
+#   PROTECT_HOST, PROTECT_API_KEY, PROTECT_VERIFY_TLS ("1" to verify)
+
+PROTECT_HOST = os.getenv('PROTECT_HOST', '').rstrip('/')
+PROTECT_API_KEY = os.getenv('PROTECT_API_KEY', '')
+PROTECT_SSL = None if os.getenv('PROTECT_VERIFY_TLS', '0') == '1' else False
+
+
+async def protect_get(path):
+    """GET a Protect Integration API path. Returns the aiohttp response ctx."""
+    session = await get_http_session()
+    url = f'{PROTECT_HOST}/proxy/protect/integration/v1{path}'
+    return session.get(url, headers={'X-API-KEY': PROTECT_API_KEY},
+                       ssl=PROTECT_SSL)
+
+
+async def handle_camera_list(request):
+    """List UniFi Protect cameras for dynamic discovery in security.html."""
+    if not PROTECT_HOST:
+        return web.json_response([], headers={'Access-Control-Allow-Origin': '*'})
+    try:
+        async with await protect_get('/cameras') as resp:
+            if resp.status != 200:
+                return web.json_response(
+                    {'error': f'Protect returned HTTP {resp.status}'},
+                    status=resp.status,
+                    headers={'Access-Control-Allow-Origin': '*'})
+            cameras = await resp.json()
+            out = [{'id': c.get('id'),
+                    'name': c.get('name') or c.get('id'),
+                    'state': c.get('state', 'UNKNOWN')} for c in cameras]
+            return web.json_response(out, headers={'Access-Control-Allow-Origin': '*'})
+    except Exception as e:
+        logger.error('Protect camera list error: %s', e)
+        return web.json_response({'error': str(e)}, status=500,
+                                 headers={'Access-Control-Allow-Origin': '*'})
+
+
+async def protect_snapshot_response(cam_id):
+    """Fetch a Protect snapshot and wrap it in a web.Response."""
+    try:
+        async with await protect_get(
+                f'/cameras/{cam_id}/snapshot?highQuality=false') as resp:
+            if resp.status != 200:
+                return web.json_response(
+                    {'error': f'Protect returned HTTP {resp.status}'},
+                    status=resp.status,
+                    headers={'Access-Control-Allow-Origin': '*'})
+            content = await resp.read()
+            return web.Response(
+                body=content,
+                content_type=resp.content_type or 'image/jpeg',
+                headers={'Access-Control-Allow-Origin': '*',
+                         'Cache-Control': 'no-cache'})
+    except Exception as e:
+        logger.error('Protect snapshot error (%s): %s', cam_id, e)
+        return web.json_response({'error': str(e)}, status=500,
+                                 headers={'Access-Control-Allow-Origin': '*'})
+
+
+# ——— Live video: UniFi Protect RTSPS → HLS remux ———
+# ffmpeg copies the camera's H.264 stream into HLS segments (no transcoding,
+# a few % CPU). Streams start on demand when the camera overlay requests a
+# playlist and are reaped after HLS_IDLE_SECONDS without a request.
+# Requires ffmpeg (sudo apt install ffmpeg).
+
+HLS_DIR = '/tmp/beo-hls'
+HLS_IDLE_SECONDS = 60
+_hls_streams = {}          # cam_id -> {'proc', 'last_access'}
+_hls_lock = asyncio.Lock()
+_SAFE_ID = re.compile(r'^[A-Za-z0-9_-]+$')
+_SAFE_FILE = re.compile(r'^[A-Za-z0-9._-]+$')
+_CORS = {'Access-Control-Allow-Origin': '*'}
+
+
+def _find_rtsps_url(obj):
+    """Recursively find an rtsps:// URL in a Protect API response,
+    preferring lower qualities to save VPN bandwidth."""
+    if isinstance(obj, str):
+        return obj if obj.startswith(('rtsps://', 'rtsp://')) else None
+    if isinstance(obj, dict):
+        for key in ('low', 'medium', 'default', 'high'):
+            if key in obj:
+                url = _find_rtsps_url(obj[key])
+                if url:
+                    return url
+        for v in obj.values():
+            url = _find_rtsps_url(v)
+            if url:
+                return url
+    if isinstance(obj, list):
+        for v in obj:
+            url = _find_rtsps_url(v)
+            if url:
+                return url
+    return None
+
+
+async def _get_rtsps_url(cam_id):
+    """Fetch the camera's RTSPS URL, creating the stream if not enabled."""
+    try:
+        async with await protect_get(f'/cameras/{cam_id}/rtsps-stream') as resp:
+            if resp.status == 200:
+                url = _find_rtsps_url(await resp.json())
+                if url:
+                    return url
+        # Not enabled — ask Protect to create a low-quality RTSPS stream
+        session = await get_http_session()
+        api = f'{PROTECT_HOST}/proxy/protect/integration/v1/cameras/{cam_id}/rtsps-stream'
+        async with session.post(api, json={'qualities': ['low']},
+                                headers={'X-API-KEY': PROTECT_API_KEY},
+                                ssl=PROTECT_SSL) as resp:
+            if resp.status in (200, 201):
+                url = _find_rtsps_url(await resp.json())
+                if url:
+                    return url
+        async with await protect_get(f'/cameras/{cam_id}/rtsps-stream') as resp:
+            if resp.status == 200:
+                return _find_rtsps_url(await resp.json())
+    except Exception as e:
+        logger.error('RTSPS lookup failed for %s: %s', cam_id, e)
+    return None
+
+
+async def _hls_reaper(cam_id):
+    while True:
+        await asyncio.sleep(10)
+        st = _hls_streams.get(cam_id)
+        if not st:
+            return
+        if st['proc'].returncode is not None:
+            stderr = b''
+            try:
+                stderr = await asyncio.wait_for(st['proc'].stderr.read(), 1)
+            except Exception:
+                pass
+            logger.warning('HLS ffmpeg for %s exited (%s): %s', cam_id,
+                           st['proc'].returncode, stderr.decode()[-300:])
+            _hls_streams.pop(cam_id, None)
+            return
+        if time.monotonic() - st['last_access'] > HLS_IDLE_SECONDS:
+            await _hls_stop(cam_id, 'idle')
+            return
+
+
+async def _hls_stop(cam_id, reason=''):
+    st = _hls_streams.pop(cam_id, None)
+    if not st:
+        return
+    if st['proc'].returncode is None:
+        st['proc'].terminate()
+        try:
+            await asyncio.wait_for(st['proc'].wait(), 5)
+        except asyncio.TimeoutError:
+            st['proc'].kill()
+    shutil.rmtree(os.path.join(HLS_DIR, cam_id), ignore_errors=True)
+    logger.info('HLS remux stopped (%s) for %s', reason, cam_id)
+
+
+async def _ensure_hls(cam_id):
+    async with _hls_lock:
+        st = _hls_streams.get(cam_id)
+        if st and st['proc'].returncode is None:
+            st['last_access'] = time.monotonic()
+            return True
+        url = await _get_rtsps_url(cam_id)
+        if not url:
+            return False
+        out = os.path.join(HLS_DIR, cam_id)
+        shutil.rmtree(out, ignore_errors=True)
+        os.makedirs(out, exist_ok=True)
+        proc = await asyncio.create_subprocess_exec(
+            'ffmpeg', '-nostdin', '-loglevel', 'error',
+            '-rtsp_transport', 'tcp', '-i', url,
+            '-c', 'copy', '-an',
+            '-f', 'hls', '-hls_time', '1', '-hls_list_size', '4',
+            '-hls_flags', 'delete_segments',
+            '-hls_segment_filename', os.path.join(out, 'seg%05d.ts'),
+            os.path.join(out, 'playlist.m3u8'),
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE)
+        _hls_streams[cam_id] = {'proc': proc, 'last_access': time.monotonic()}
+        asyncio.ensure_future(_hls_reaper(cam_id))
+        logger.info('HLS remux started for %s', cam_id)
+        return True
+
+
+async def handle_camera_hls(request):
+    """Serve HLS playlist/segments for a Protect camera, starting the
+    remux on demand. /camera/hls/{cam_id}/stop tears the stream down."""
+    cam_id = request.match_info['cam_id']
+    fname = request.match_info['fname']
+    if not _SAFE_ID.match(cam_id) or not _SAFE_FILE.match(fname) or '..' in fname:
+        return web.Response(status=400)
+    if fname == 'stop':
+        await _hls_stop(cam_id, 'client request')
+        return web.json_response({'status': 'stopped'}, headers=_CORS)
+    if not PROTECT_HOST:
+        return web.json_response({'error': 'Protect not configured'},
+                                 status=503, headers=_CORS)
+
+    st = _hls_streams.get(cam_id)
+    if st:
+        st['last_access'] = time.monotonic()
+    if fname == 'playlist.m3u8' and (not st or st['proc'].returncode is not None):
+        if shutil.which('ffmpeg') is None:
+            return web.json_response(
+                {'error': 'ffmpeg not installed — sudo apt install ffmpeg'},
+                status=501, headers=_CORS)
+        if not await _ensure_hls(cam_id):
+            return web.json_response({'error': 'could not get RTSPS stream'},
+                                     status=502, headers=_CORS)
+
+    path = os.path.join(HLS_DIR, cam_id, fname)
+    if not os.path.isfile(path):
+        # ffmpeg still warming up — client should retry shortly
+        return web.Response(status=503, headers={**_CORS, 'Retry-After': '1'})
+    ctype = ('application/vnd.apple.mpegurl' if fname.endswith('.m3u8')
+             else 'video/mp2t')
+    return web.FileResponse(path, headers={
+        **_CORS, 'Cache-Control': 'no-cache', 'Content-Type': ctype})
+
+
+# ——— Surf cams: Surfline HLS proxy (SURF menu page) ———
+# The public cam streams at hls.cdn-surfline.com only answer requests that
+# look like they come from surfline.com — proxy them with the right headers
+# and rewrite playlists so segment URLs also route through the proxy.
+
+SURF_HLS_ORIGIN = 'https://hls.cdn-surfline.com'
+SURF_UA = ('Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 '
+           '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')
+# Referer is what the CDN actually checks (confirmed via a captured
+# working request) — no Origin header needed.
+SURF_HEADERS = {
+    'Referer': 'https://www.surfline.com/',
+    'User-Agent': SURF_UA,
+}
+_SURF_PATH_OK = re.compile(r'^[A-Za-z0-9/._-]+$')
+
+
+def _rewrite_surf_m3u8(body: bytes, proxy_path: str) -> bytes:
+    """Rewrite playlist URLs so segments are fetched through the proxy."""
+    base = proxy_path.rsplit('/', 1)[0]
+    out = []
+    for line in body.decode('utf-8', errors='replace').splitlines():
+        item = line.strip()
+        if item and not item.startswith('#'):
+            if item.startswith(('http://', 'https://')):
+                from urllib.parse import urlparse as _up
+                item = '/surf/hls' + _up(item).path
+            elif item.startswith('/'):
+                item = '/surf/hls' + item
+            else:
+                item = base + '/' + item
+        out.append(item)
+    return '\n'.join(out).encode()
+
+
+async def handle_surf_hls(request):
+    """Proxy a Surfline HLS playlist/segment."""
+    spath = '/' + request.match_info['spath']
+    if not _SURF_PATH_OK.match(spath) or '..' in spath:
+        return web.Response(status=400)
+    try:
+        session = await get_http_session()
+        async with session.get(SURF_HLS_ORIGIN + spath,
+                               headers=SURF_HEADERS) as resp:
+            if resp.status != 200:
+                logger.warning('Surf CDN returned %d for %s',
+                               resp.status, SURF_HLS_ORIGIN + spath)
+                return web.Response(status=resp.status, headers=_CORS)
+            body = await resp.read()
+            ctype = resp.content_type or 'application/octet-stream'
+        if 'mpegurl' in ctype or spath.endswith('.m3u8'):
+            body = _rewrite_surf_m3u8(body, '/surf/hls' + spath)
+            ctype = 'application/vnd.apple.mpegurl'
+        return web.Response(body=body, content_type=ctype, headers={
+            **_CORS, 'Cache-Control': 'no-cache'})
+    except Exception as e:
+        logger.warning('Surf HLS proxy error for %s: %s', spath, e)
+        return web.Response(status=502, headers=_CORS)
+
+
 async def handle_camera_snapshot(request):
-    """Get a single snapshot from camera via Home Assistant."""
+    """Get a single camera snapshot — UniFi Protect (?id=) or HA (?entity=)."""
+    cam_id = request.query.get('id')
+    if cam_id and PROTECT_HOST:
+        return await protect_snapshot_response(cam_id)
     ha_url = cfg("home_assistant", "url", default="http://homeassistant.local:8123")
     ha_token = os.getenv('HA_TOKEN', '')
 
@@ -1242,6 +1536,9 @@ async def main():
     app.router.add_options('/bt/remotes', handle_bt_remotes)  # CORS preflight
     app.router.add_get('/camera/stream', handle_camera_stream)
     app.router.add_get('/camera/snapshot', handle_camera_snapshot)
+    app.router.add_get('/camera/list', handle_camera_list)
+    app.router.add_get('/camera/hls/{cam_id}/{fname}', handle_camera_hls)
+    app.router.add_get('/surf/hls/{spath:.*}', handle_surf_hls)
     runner = web.AppRunner(app)
     await runner.setup()
     http_site = web.TCPSite(runner, '0.0.0.0', 8767)

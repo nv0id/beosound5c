@@ -48,8 +48,12 @@ class LibrespotClient:
     async def start(self):
         self._session = aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=10))
-        if self.connected:
-            self._start_event_stream()
+        # Always subscribe: the event loop retries with backoff until
+        # go-librespot appears and keeps `connected` up to date. Previously
+        # this was gated on an initial availability check, so if
+        # go-librespot started later the player never attached (no artwork
+        # events, playback commands refused).
+        self._start_event_stream()
 
     async def stop(self):
         self._stop_event_stream()
@@ -189,6 +193,7 @@ class LibrespotClient:
                     f'ws://localhost:{LIBRESPOT_PORT}/events'
                 ) as ws:
                     log.info("go-librespot event stream connected")
+                    self.connected = True
                     retry_delay = 1
                     async for msg in ws:
                         if msg.type == aiohttp.WSMsgType.TEXT:
@@ -202,6 +207,7 @@ class LibrespotClient:
                 log.warning("go-librespot WS error: %s (retry in %ds)",
                             e, retry_delay)
 
+            self.connected = False
             await asyncio.sleep(retry_delay)
             retry_delay = min(retry_delay * 2, 30)
 

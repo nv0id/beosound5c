@@ -1,0 +1,13 @@
+[Unit]
+Description=BeoSound5c nightly full reboot
+# Replaces the old 04:30 beo-ui-only restart. A full reboot also resets
+# the things a UI restart can't: go-librespot x3, snapserver, beo-input's
+# ffmpeg remuxes, kernel page cache/zram fragmentation on the 1GB pi.
+# Snapclients on raspberrypi2/3 reconnect on their own when it's back.
+
+[Service]
+Type=oneshot
+# Reboot-loop guard: with no RTC the pi restores the last saved clock at
+# boot, so never reboot within an hour of coming up.
+ExecCondition=/bin/sh -c 'test "$(cut -d. -f1 /proc/uptime)" -gt 3600'
+ExecStart=/usr/bin/systemctl reboot

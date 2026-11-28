@@ -202,6 +202,39 @@ class UIStore {
 
         // Fetch menu from router (async, non-blocking)
         this._fetchMenu();
+
+        // Return to PLAYING from idle web-stream pages (idle_return_s)
+        this._lastUserActivity = Date.now();
+        this._startIdleReturnWatch();
+    }
+
+    /** Called by ws-dispatcher for every physical input (laser/nav/volume/button). */
+    noteUserActivity() {
+        this._lastUserActivity = Date.now();
+    }
+
+    /**
+     * Webpage menu items can set "idle_return_s" in config.json. If the
+     * page is left on screen that long with no physical input, go back to
+     * PLAYING (album art). Leaving the page parks its iframe, and the page
+     * then stops its own stream (see softarc/page-visibility.js).
+     *
+     * One interval, started once from the constructor. It holds no
+     * per-route state, so menu reloads and navigation can't double it up.
+     */
+    _startIdleReturnWatch() {
+        if (this._idleReturnInterval) return;
+        this._idleReturnInterval = setInterval(() => {
+            const ms = this.views[this.currentRoute]?._webpage?.idleReturnMs;
+            if (!ms) return;
+            // The GO camera overlay has its own 60s auto-dismiss; don't yank
+            // the page out from under it.
+            if (window.CameraOverlayManager?.isActive) return;
+            const idle = Date.now() - this._lastUserActivity;
+            if (idle < ms) return;
+            console.log(`[IDLE] ${this.currentRoute} idle ${Math.round(idle / 1000)}s, returning to PLAYING`);
+            this.navigateToView('menu/playing');
+        }, 5000);
     }
     
     // REMOVED: requestMediaUpdate - now using push-based updates from media server
@@ -309,9 +342,12 @@ class UIStore {
         // Fetch immediately
         this.fetchAppleTVMediaInfo();
 
-        // Then refresh every 5 seconds
+        // Then refresh every 5 seconds — only while SHOWING is on screen.
+        // It needs Home Assistant (showing.entity_id); without that every
+        // poll is a wasted request, and most installs don't have SHOWING
+        // in the menu at all.
         setInterval(() => {
-            this.fetchAppleTVMediaInfo();
+            if (this.currentRoute === 'menu/showing') this.fetchAppleTVMediaInfo();
         }, 5000);
     }
 
@@ -332,6 +368,7 @@ class UIStore {
 
             // Rebuild menu items from router response
             const newItems = [];
+            window.VolumeRingRoutes?.clear();
             for (const item of data.items) {
                 const path = `menu/${item.id}`;
 
@@ -341,8 +378,20 @@ class UIStore {
                     this.views[path] = {
                         title: item.title,
                         content: `<div id="${containerId}" class="webpage-container" style="position:absolute;top:0;left:0;width:100%;height:100%;"></div>`,
-                        _webpage: { iframeId: `preload-webpage-${item.id}`, containerId, url: item.url }
+                        _webpage: {
+                            iframeId: `preload-webpage-${item.id}`, containerId, url: item.url,
+                            // router validates idle_return_s (positive number) — see router.py
+                            idleReturnMs: item.idle_return_s ? item.idle_return_s * 1000 : 0,
+                        }
                     };
+                    // Webpage pages can opt in to receiving wheel/button/ring
+                    // input via menu config flags (iframe_input, volume_ring)
+                    if (item.iframe_input) {
+                        window.IframeMessenger?.registerIframe(path, `preload-webpage-${item.id}`);
+                    }
+                    if (item.volume_ring) {
+                        (window.VolumeRingRoutes = window.VolumeRingRoutes || new Set()).add(path);
+                    }
                     newItems.push({ title: item.title, path });
                 }
                 // Dynamic sources: always register view from preset (even if menu item already exists)
@@ -933,6 +982,10 @@ class UIStore {
 
         // Update route immediately to prevent repeated navigation triggers
         this.currentRoute = path;
+        // Idle-return clock measures time on *this* page. Without this, an
+        // HA/webhook navigate (no physical input) to SURF after a quiet
+        // spell would bounce straight back to PLAYING.
+        this._lastUserActivity = Date.now();
 
         document.dispatchEvent(new CustomEvent('bs5c:view-change', { detail: { from, to: path } }));
 

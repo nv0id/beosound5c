@@ -1,7 +1,7 @@
-device_name: "BeoSound 5c"
+device_name: "BeoSound 1"
 device_type: speaker
 audio_backend: alsa
-device: "default"
+audio_device: "default"
 bitrate: 320
 external_volume: true
 initial_volume: 100

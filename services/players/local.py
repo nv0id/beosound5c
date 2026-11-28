@@ -52,12 +52,17 @@ class LocalPlayer(PlayerBase):
         self._watcher_task: asyncio.Task | None = None
         # go-librespot backend
         self._librespot = LibrespotClient(on_event=self._on_librespot_event)
-        self._librespot_available = False
         # Which backend is currently active: "mpv", "librespot", or None
         self._active_backend: str | None = None
         self._stop_time: float = 0  # monotonic time of last explicit stop
 
     # ── PlayerBase abstract methods ──
+
+    @property
+    def _librespot_available(self) -> bool:
+        """Live availability — tracks the event-stream connection, so a
+        go-librespot that starts (or restarts) later is picked up."""
+        return self._librespot.connected
 
     async def play(self, uri=None, url=None, track_uri=None, meta=None,
                    radio=False, track_uris=None) -> bool:
@@ -101,6 +106,10 @@ class LocalPlayer(PlayerBase):
                 ], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env)
                 self._active_backend = 'mpv'
                 self._current_playback_state = 'playing'
+                # Stream metadata comes from the source (radio/CD), not from
+                # us — drop the last go-librespot track so /player/media
+                # can't hand the old Spotify album back on a router resync.
+                self._cached_media_data = None
                 self._watcher_task = asyncio.create_task(self._watch_process())
                 await self.trigger_output_on()
                 logger.info("Playing URL via mpv: %s", url)
@@ -207,14 +216,18 @@ class LocalPlayer(PlayerBase):
         except Exception:
             pass
 
-        # Check if go-librespot is available (retry — it may still be starting)
-        self._librespot_available = await self._librespot.wait_for_ready(timeout=15)
-        if self._librespot_available:
-            await self._librespot.start()
+        # Check if go-librespot is up yet (it may still be starting)
+        available = await self._librespot.wait_for_ready(timeout=15)
+        # Always start the client — its event stream retries with backoff
+        # and flips availability when go-librespot appears. Fixes the boot
+        # race where beo-librespot came up after this service and the
+        # player never recovered (no artwork, Spotify view unresponsive).
+        await self._librespot.start()
+        if available:
             logger.info("Local player ready (mpv + go-librespot backends)")
         else:
-            logger.info("Local player ready (mpv backend only — "
-                        "go-librespot not available)")
+            logger.info("Local player ready (mpv backend; go-librespot not "
+                        "up yet — will attach when it appears)")
 
     async def on_stop(self):
         await self._kill_mpv()
@@ -261,6 +274,7 @@ class LocalPlayer(PlayerBase):
             if self._recently_stopped():
                 return
             was_stopped = self._current_playback_state in ('stopped', None)
+            was_external = self._active_backend != 'librespot'
             self._current_playback_state = 'playing'
             self._active_backend = 'librespot'
             if was_stopped:
@@ -273,6 +287,16 @@ class LocalPlayer(PlayerBase):
                     logger.info("External Spotify control detected (origin=%s)",
                                 play_origin)
                     await self.notify_router_playback_override(force=True)
+            # If playback was started externally (phone / Spotify Connect),
+            # the 'metadata' event preceding this was dropped because the
+            # backend wasn't librespot yet — re-fetch and broadcast it so
+            # the PLAYING view gets title/artist/artwork for the first track.
+            # (After the router override so the update is attributed right.)
+            if was_external:
+                st = await self._librespot.status()
+                track = (st or {}).get('track') or {}
+                if track.get('name'):
+                    await self._on_librespot_event('metadata', track)
 
         elif event_type == 'paused':
             # Only update state if librespot is the active backend —

@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Surf - BeoSound 5c</title>
+    <link rel="icon" type="image/x-icon" href="../assets/favicons/favicon.ico">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #000;
+            color: #fff;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        video {
+            width: 100vw;
+            height: 100vh;
+            object-fit: contain;
+            background: #000;
+        }
+
+        #cam-label {
+            position: fixed;
+            top: 20px;
+            left: 90px;
+            background: rgba(0, 0, 0, 0.6);
+            padding: 8px 18px;
+            border-radius: 6px;
+            font-size: 18px;
+            font-weight: 300;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+        }
+
+        /* Conditions bar — keeps clear of the bezel wheel on the right */
+        #conditions {
+            position: fixed;
+            bottom: 20px;
+            left: 90px;
+            right: 170px;
+            display: flex;
+            gap: 12px;
+            justify-content: flex-start;
+        }
+
+        .cond {
+            background: rgba(0, 0, 0, 0.65);
+            border-radius: 6px;
+            padding: 10px 16px;
+            text-align: center;
+            min-width: 96px;
+        }
+
+        .cond .lbl {
+            font-size: 10px;
+            letter-spacing: 2px;
+            color: #9ab;
+            text-transform: uppercase;
+            margin-bottom: 3px;
+        }
+
+        .cond .val {
+            font-size: 24px;
+            font-weight: 200;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .cond .sub {
+            font-size: 11px;
+            color: #789;
+            margin-top: 2px;
+        }
+
+        #message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #888;
+            font-size: 16px;
+            letter-spacing: 2px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <video id="video" muted autoplay playsinline></video>
+    <div id="cam-label">Spot One</div>
+    <div id="conditions"></div>
+    <div id="message">CONNECTING…</div>
+
+    <script src="page-visibility.js"></script>
+    <script src="../js/hls.min.js"></script>
+    <script>
+    // =====================================================================
+    // SURF — live Spot One surf cam + current conditions.
+    //
+    // Video: Surfline HLS cams proxied by beo-input (/surf/hls/...), which
+    // adds the referer headers the CDN requires. Nav wheel / buttons cycle
+    // between cams. Conditions from open-meteo (no key needed).
+    //
+    // Memory discipline (1 GB pi, lessons from the Spot One kiosk script):
+    // tight hls.js buffer caps — the default back-buffer on live streams
+    // is UNBOUNDED and will eat RAM for as long as the stream plays — and
+    // the stream is fully destroyed after 20s hidden, restarted on show.
+    // =====================================================================
+
+    const BASE = `http://${location.hostname || 'localhost'}:8767`;
+    const CAMS = [
+        // CDN paths have no /hls prefix — that was the kiosk proxy's local
+        // route prefix, stripped before forwarding (confirmed working
+        // request: https://hls.cdn-surfline.com/ireland/spot-one/playlist.m3u8)
+        { key: 'spot1',    label: 'Spot One',    path: '/ireland/spot-one/playlist.m3u8' },
+        { key: 'spot2', label: 'Spot Two', path: '/ireland/spot-two/playlist.m3u8' },
+        { key: 'spot3',    label: 'Spot Three',    path: '/ireland/spot-three/playlist.m3u8' },
+    ];
+    const HLS_CONFIG = {
+        manifestLoadingMaxRetry: 8,
+        levelLoadingMaxRetry: 8,
+        fragLoadingMaxRetry: 8,
+        maxBufferLength: 12,
+        maxMaxBufferLength: 20,
+        backBufferLength: 4,        // critical: default is Infinity on live
+        liveSyncDurationCount: 3,
+    };
+    const LAT = 50.0, LON = -5.0;
+    const HIDDEN_STOP_MS = 20000;
+    // Backstop only: the main UI returns to PLAYING after idle_return_s
+    // (config.json) and the stream then stops via HIDDEN_STOP_MS. This
+    // catches the case where that setting is removed — sustained 720p
+    // software decode on the 1GB pi eventually exhausts Chromium's
+    // shared-memory frame pools and crashes the renderer.
+    const IDLE_STOP_MS = 30 * 60 * 1000;
+
+    let camIndex = 0;
+    let hls = null;
+    let hiddenSince = null;
+    let lastInput = Date.now();
+
+    const video = document.getElementById('video');
+
+    function msg(text) {
+        const el = document.getElementById('message');
+        el.textContent = text || '';
+        el.style.display = text ? 'block' : 'none';
+    }
+
+    // See page-visibility.js — the old body-rect check was always true
+    // because parked iframes keep their 1024x768 viewport.
+    const pageVisible = () => window.BeoPage.isPageVisible();
+
+    // ── Stream lifecycle ──
+
+    function startStream() {
+        if (hls) return;
+        const cam = CAMS[camIndex];
+        msg('CONNECTING…');
+        hls = new Hls(HLS_CONFIG);
+        hls.loadSource(`${BASE}/surf/hls${cam.path}`);
+        hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            msg('');
+            video.play().catch(() => {});
+        });
+        hls.on(Hls.Events.ERROR, (evt, data) => {
+            if (!data.fatal) return;
+            stopStream();
+            msg('CAM UNAVAILABLE — RETRYING…');
+            setTimeout(() => { if (pageVisible()) startStream(); }, 5000);
+        });
+    }
+
+    function stopStream() {
+        if (hls) {
+            hls.destroy();   // frees decoder + all buffered media
+            hls = null;
+        }
+        video.removeAttribute('src');
+        video.load();
+    }
+
+    function switchCam(delta) {
+        camIndex = (camIndex + delta + CAMS.length) % CAMS.length;
+        document.getElementById('cam-label').textContent = CAMS[camIndex].label;
+        stopStream();
+        startStream();
+    }
+
+    // Stop the stream when the page is hidden (the main UI keeps this
+    // iframe alive across navigation) — kiosk-style 20s grace, instant
+    // restart when shown again.
+    setInterval(() => {
+        if (pageVisible()) {
+            hiddenSince = null;
+            if (hls && Date.now() - lastInput > IDLE_STOP_MS) {
+                stopStream();
+                msg('PAUSED — TURN WHEEL TO RESUME');
+                return;
+            }
+            if (!hls && Date.now() - lastInput <= IDLE_STOP_MS) startStream();
+        } else {
+            if (hiddenSince === null) hiddenSince = Date.now();
+            if (hls && Date.now() - hiddenSince > HIDDEN_STOP_MS) {
+                stopStream();
+                msg('');
+            }
+        }
+    }, 5000);
+
+    // ── Conditions (open-meteo, free, no key) ──
+
+    const DIRS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+    const dirName = d => DIRS[Math.round(d / 22.5) % 16];
+
+    async function loadConditions() {
+        if (!pageVisible()) return;
+        try {
+            const [w, m] = await Promise.all([
+                fetch(`https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}&current=temperature_2m,wind_speed_10m,wind_direction_10m&wind_speed_unit=mph&timezone=Europe%2FLondon`).then(r => r.json()),
+                fetch(`https://marine-api.open-meteo.com/v1/marine?latitude=${LAT}&longitude=${LON}&current=wave_height,wave_direction,wave_period&timezone=Europe%2FLondon`).then(r => r.json()),
+            ]);
+            const wc = w.current, mc = m.current;
+            const cells = [
+                { lbl: 'Waves', val: mc.wave_height != null ? mc.wave_height.toFixed(1) : '—',
+                  sub: [mc.wave_period != null ? Math.round(mc.wave_period) + 's' : '',
+                        mc.wave_direction != null ? dirName(mc.wave_direction) : ''].filter(Boolean).join(' · ') || 'metres' },
+                { lbl: 'Wind', val: Math.round(wc.wind_speed_10m),
+                  sub: `mph · ${dirName(wc.wind_direction_10m)}` },
+                { lbl: 'Air', val: `${Math.round(wc.temperature_2m)}°`, sub: 'celsius' },
+            ];
+            document.getElementById('conditions').innerHTML = cells.map(c => `
+                <div class="cond">
+                    <div class="lbl">${c.lbl}</div>
+                    <div class="val">${c.val}</div>
+                    <div class="sub">${c.sub}</div>
+                </div>`).join('');
+        } catch (e) {
+            console.warn('conditions failed:', e);
+        }
+    }
+    loadConditions();
+    setInterval(loadConditions, 10 * 60 * 1000);
+
+    // ── Input: postMessage from parent (wheel / buttons) ──
+
+    // Same de-sensitising as the volume page — one deliberate turn per cam.
+    const NAV_STEP_THRESHOLD = 30;
+    let navAccum = 0;
+    let navLastEvent = 0;
+
+    window.addEventListener('message', (event) => {
+        const m = event.data;
+        if (!m || !m.type) return;
+        lastInput = Date.now();
+        if (!hls && pageVisible()) startStream();   // resume from idle pause
+        switch (m.type) {
+            case 'nav': {
+                const now = Date.now();
+                if (now - navLastEvent > 400) navAccum = 0;
+                navLastEvent = now;
+                navAccum += (m.data?.direction === 'clock' ? 1 : -1) * (m.data?.speed || 10);
+                while (navAccum >= NAV_STEP_THRESHOLD) { switchCam(1); navAccum -= NAV_STEP_THRESHOLD; }
+                while (navAccum <= -NAV_STEP_THRESHOLD) { switchCam(-1); navAccum += NAV_STEP_THRESHOLD; }
+                break;
+            }
+            case 'button':
+                if (m.button === 'right' || m.button === 'go') switchCam(1);
+                else if (m.button === 'left') switchCam(-1);
+                break;
+            case 'keyboard':
+                if (m.key === 'ArrowRight' || m.key === 'ArrowDown') switchCam(1);
+                if (m.key === 'ArrowLeft' || m.key === 'ArrowUp') switchCam(-1);
+                break;
+        }
+    });
+    document.addEventListener('keydown', (e) => {
+        lastInput = Date.now();
+        if (e.key === 'ArrowRight') switchCam(1);
+        if (e.key === 'ArrowLeft') switchCam(-1);
+    });
+    video.addEventListener('click', () => { lastInput = Date.now(); switchCam(1); });
+
+    // Chromium reloads an iframe whenever it is moved in the DOM, and the
+    // main UI moves this one into the off-screen park on every navigation
+    // away. So this script also runs while parked: only start if shown.
+    if (pageVisible()) startStream();
+    </script>
+</body>
+</html>

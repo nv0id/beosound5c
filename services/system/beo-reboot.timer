@@ -1,0 +1,14 @@
+[Unit]
+Description=Nightly BeoSound5c reboot at 04:00 UK time
+
+[Timer]
+# Explicit zone so it stays 04:00 local across BST/GMT regardless of the
+# pi's configured timezone.
+OnCalendar=*-*-* 04:00:00 Europe/London
+AccuracySec=1min
+# Never "catch up" a missed 04:00 at boot — that would reboot right after
+# a power cut recovery.
+Persistent=false
+
+[Install]
+WantedBy=timers.target

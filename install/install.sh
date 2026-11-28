@@ -49,7 +49,7 @@ while [[ $# -gt 0 ]]; do
             SUBCOMMAND="help"
             shift
             ;;
-        system|configure|services|verify|status)
+        system|configure|services|update|verify|status|snapcast|mobile)
             SUBCOMMAND="$1"
             shift
             # Grab optional sub-step for configure
@@ -96,6 +96,8 @@ source "$SCRIPT_ROOT/install/modules/x11.sh"
 source "$SCRIPT_ROOT/install/modules/audio-hat.sh"
 source "$SCRIPT_ROOT/install/modules/plymouth.sh"
 source "$SCRIPT_ROOT/install/modules/librespot.sh"
+source "$SCRIPT_ROOT/install/modules/snapcast.sh"
+source "$SCRIPT_ROOT/install/modules/mobile.sh"
 source "$SCRIPT_ROOT/install/modules/piper.sh"
 source "$SCRIPT_ROOT/install/modules/verify.sh"
 
@@ -119,6 +121,8 @@ show_help() {
     echo "Commands:"
     echo "  (none)             Full install (all steps below in sequence)"
     echo "  system             System packages, boot config, SD hardening, X11, Plymouth"
+    echo "  snapcast           Set up snapcast multi-room audio (loopback + snapserver)"
+    echo "  mobile             Phone web app on :80 (nginx) for http://beosound.home/"
     echo "  configure          Full interactive configuration wizard"
     echo "  configure STEP     Reconfigure a single section (see steps below)"
     echo "  services           Install/restart systemd services"
@@ -328,6 +332,24 @@ case "$SUBCOMMAND" in
             exit 1
         fi
         install_services
+        ;;
+
+    snapcast)
+        show_banner
+        if [ "$EUID" -ne 0 ]; then
+            log_error "Snapcast setup requires root (use sudo)"
+            exit 1
+        fi
+        install_snapcast
+        ;;
+
+    mobile)
+        show_banner
+        if [ "$EUID" -ne 0 ]; then
+            log_error "Phone app setup requires root (use sudo)"
+            exit 1
+        fi
+        install_mobile
         ;;
 
     verify)

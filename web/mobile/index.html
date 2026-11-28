@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#000000">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="BeoSound">
+    <title>BeoSound</title>
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/assets/favicons/favicon-32x32.png">
+    <link rel="apple-touch-icon" href="/assets/favicons/apple-touch-icon.png">
+    <link rel="stylesheet" href="/assets/phosphor/phosphor.css">
+    <link rel="stylesheet" href="mobile.css">
+</head>
+<body>
+    <header><span class="brand">BEOSOUND</span><span id="status"></span></header>
+
+    <main id="tab-volume"  class="tab"></main>
+    <main id="tab-sources" class="tab" hidden></main>
+    <main id="tab-radio"   class="tab" hidden></main>
+    <main id="tab-system"  class="tab" hidden></main>
+
+    <nav id="tabbar">
+        <button data-tab="volume"><i class="ph ph-speaker-high"></i><span>VOLUME</span></button>
+        <button data-tab="sources"><i class="ph ph-sliders-horizontal"></i><span>SOURCES</span></button>
+        <button data-tab="radio"><i class="ph ph-radio"></i><span>RADIO</span></button>
+        <button data-tab="system"><i class="ph ph-gear"></i><span>SYSTEM</span></button>
+    </nav>
+
+    <script src="js/api.js"></script>
+    <script src="js/snap.js"></script>
+    <script src="js/app.js"></script>
+    <script src="js/volume-tab.js"></script>
+    <script src="js/sources.js"></script>
+    <script src="js/sources-tab.js"></script>
+    <script src="js/radio.js"></script>
+    <script src="js/radio-tab.js"></script>
+    <script src="js/system-tab.js"></script>
+    <script>Beo.start();</script>
+</body>
+</html>

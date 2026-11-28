@@ -3,13 +3,22 @@
   "menu": {
     "PLAYING": "playing",
     "SPOTIFY": "spotify",
-    "NEWS": "news",
-    "SCENES": "scenes",
-    "SHOWING": "showing",
-    "SYSTEM": "system",
+    "RADIO": "radio",
     "SECURITY": {
-      "url": "softarc/security.html"
-    }
+      "url": "softarc/security.html",
+      "idle_return_s": 600
+    },
+    "SURF": {
+      "url": "softarc/surf.html",
+      "iframe_input": true,
+      "idle_return_s": 600
+    },
+    "VOLUME": {
+      "url": "softarc/volume.html",
+      "iframe_input": true,
+      "volume_ring": true
+    },
+    "SYSTEM": "system"
   },
   "scenes": [
     {
@@ -54,11 +63,10 @@
     "mode": "webhook"
   },
   "volume": {
-    "type": "hdmi",
-    "alsa": {
-      "card": "Loopback",
-      "mixer": "Master"
-    },
+    "type": "snapcast",
+    "host": "127.0.0.1",
+    "port": 1705,
+    "client": "raspberrypi1",
     "max": 100,
     "step": 3,
     "output_name": "BeoSound"
@@ -76,5 +84,9 @@
   },
   "showing": {
     "entity_id": "media_player.loft_apple_tv"
+  },
+  "beo6": {
+    "source": "spotify",
+    "serial": ""
   }
 }

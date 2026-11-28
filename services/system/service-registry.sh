@@ -10,6 +10,8 @@ ALL_SERVICES=(
     "beo-player-bluesound.service"
     "beo-player-local.service"
     "beo-librespot.service"
+    "beo-librespot2.service"
+    "beo-librespot3.service"
     "beo-input.service"
     "beo-router.service"
     "beo-masterlink.service"
@@ -26,6 +28,9 @@ ALL_SERVICES=(
     "beo-notify-failure@.service"
     "beo-health.service"
     "beo-health.timer"
+    "beo-ui-watchdog.service"
+    "beo-reboot.service"
+    "beo-reboot.timer"
 )
 
 # User-facing services (for status display — excludes infra-only units)

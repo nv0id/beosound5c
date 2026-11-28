@@ -397,8 +397,8 @@ html, body {
 
 .camera-feeds-dual {
   display: flex;
-  flex-direction: row;
-  gap: 24px;
+  flex-direction: column;   /* stacked vertically for better visibility */
+  gap: 14px;
   flex-wrap: nowrap;
 }
 
@@ -414,13 +414,13 @@ html, body {
   font-weight: 400;
   letter-spacing: 2px;
   text-transform: uppercase;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
 }
 
 .camera-feed-container {
   position: relative;
-  width: 440px;
-  height: 330px;
+  width: 512px;
+  height: 288px;   /* 16:9 to match Protect cameras */
   background: #0a0a0a;
   border-radius: 4px;
   overflow: hidden;

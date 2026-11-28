@@ -40,7 +40,10 @@ def fetch_playlist_tracks(token, playlist_id):
     """Fetch all tracks for a playlist (handles pagination + 429 retry)."""
     headers = {'Authorization': f'Bearer {token}'}
     tracks = []
-    url = f'https://api.spotify.com/v1/playlists/{playlist_id}/tracks?limit=100'
+    # Feb 2026 API: /tracks was removed (403) in favour of /items, and each
+    # entry's 'track' became 'item'. Only owned/collaborative playlists
+    # return items now; followed playlists come back empty.
+    url = f'https://api.spotify.com/v1/playlists/{playlist_id}/items?limit=100'
 
     while url:
         try:
@@ -52,7 +55,7 @@ def fetch_playlist_tracks(token, playlist_id):
             skipped_local = 0
             skipped_no_url = 0
             for item in raw_items:
-                track = item.get('track')
+                track = item.get('item') or item.get('track')
                 if not track:
                     continue
                 if track.get('is_local'):
@@ -173,7 +176,7 @@ def fetch_user_playlists(token):
             for pl in data.get('items', []):
                 if not pl:
                     continue
-                api_track_count = pl.get('tracks', {}).get('total', '?')
+                api_track_count = (pl.get('items') or pl.get('tracks') or {}).get('total', '?')
                 log(f"  {pl['name']} (owner: {pl.get('owner', {}).get('id', '?')}, "
                     f"tracks: {api_track_count})")
                 playlists.append({

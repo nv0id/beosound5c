@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Volume - Beosound 5c</title>
+    <link rel="icon" type="image/x-icon" href="../assets/favicons/favicon.ico">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #000;
+            color: #fff;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        #rooms {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            height: 100vh;
+            /* Generous right padding: the BS5 bezel wheel intrudes on the
+               right edge of the panel and was cutting off the % readouts */
+            padding: 0 160px 0 90px;
+            gap: 14px;
+        }
+
+        .room {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            grid-template-rows: auto auto;
+            row-gap: 10px;
+            padding: 16px 24px;
+            border-radius: 6px;
+            opacity: 0.45;
+            transform: scale(0.97);
+            transition: opacity 0.2s ease, transform 0.2s ease, background 0.2s ease;
+        }
+
+        .room.selected {
+            opacity: 1;
+            transform: scale(1);
+            background: rgba(255, 255, 255, 0.07);
+        }
+
+        .room .name {
+            font-size: 30px;
+            font-weight: 300;
+            letter-spacing: 1px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .room .name .stream {
+            font-size: 13px;
+            font-weight: 400;
+            letter-spacing: 2px;
+            color: #6b9;
+            margin-left: 14px;
+            vertical-align: middle;
+        }
+
+        .room .pct {
+            font-size: 30px;
+            font-weight: 200;
+            font-variant-numeric: tabular-nums;
+            text-align: right;
+            min-width: 90px;
+        }
+
+        .room .bar {
+            grid-column: 1 / -1;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.15);
+            border-radius: 2px;
+            overflow: hidden;
+        }
+
+        .room .bar .fill {
+            height: 100%;
+            width: 0%;
+            background: #fff;
+            border-radius: 2px;
+            transition: width 0.1s linear;
+        }
+
+        .room.muted .name::after {
+            content: '  MUTED';
+            font-size: 15px;
+            letter-spacing: 2px;
+            color: #c55;
+            vertical-align: middle;
+        }
+
+        .room.muted .bar .fill { background: #c55; }
+
+        .room.offline { opacity: 0.2; }
+        .room.offline .name::after {
+            content: '  OFFLINE';
+            font-size: 15px;
+            letter-spacing: 2px;
+            color: #888;
+            vertical-align: middle;
+        }
+
+        #status {
+            position: absolute;
+            bottom: 24px;
+            left: 90px;
+            right: 160px;
+            font-size: 14px;
+            letter-spacing: 1px;
+            color: #888;
+        }
+
+        #status.error { color: #c55; }
+    </style>
+</head>
+<body>
+    <div id="rooms"></div>
+    <div id="status">CONNECTING…</div>
+
+    <script>
+    // =====================================================================
+    // Multi-room volume control.
+    //
+    // Talks directly to snapserver's JSON-RPC WebSocket (port 1780, same
+    // API snapweb uses — no CORS issues over WS). The navigation wheel
+    // selects a room; the volume ring adjusts the selected room's
+    // snapclient; GO toggles mute.
+    //
+    // Input arrives via postMessage from the parent UI (hardware-input.js
+    // forwards nav/button/volume events because this page is registered
+    // with iframe_input + volume_ring flags in the menu config).
+    // =====================================================================
+
+    const SNAPSERVER_PORT = 1780;
+    const RECONNECT_MS = 3000;
+
+    let ws = null;
+    let rpcId = 0;
+    const pending = {};          // rpc id → handler for the response
+    let rooms = [];              // [{id, name, percent, muted, connected, groupId, stream}]
+    let streams = [];            // available stream ids, e.g. ["BeoSound1", ...]
+    let selected = 0;
+    let sendTimer = null;
+
+    // ── snapserver JSON-RPC over WebSocket ──
+
+    function wsUrl() {
+        const host = location.hostname || 'localhost';
+        return `ws://${host}:${SNAPSERVER_PORT}/jsonrpc`;
+    }
+
+    function connect() {
+        setStatus('CONNECTING…');
+        try { ws = new WebSocket(wsUrl()); }
+        catch (e) { return scheduleReconnect(); }
+
+        ws.onopen = () => {
+            setStatus('');
+            call('Server.GetStatus', {}, (result) => {
+                rooms = parseServer(result.server);
+                if (selected >= rooms.length) selected = 0;
+                render();
+            });
+        };
+        ws.onmessage = (ev) => handleMessage(ev.data);
+        ws.onclose = () => scheduleReconnect();
+        ws.onerror = () => { try { ws.close(); } catch (e) {} };
+    }
+
+    function scheduleReconnect() {
+        setStatus('SNAPSERVER UNREACHABLE — RETRYING…', true);
+        setTimeout(connect, RECONNECT_MS);
+    }
+
+    function call(method, params, onResult) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        const id = ++rpcId;
+        if (onResult) pending[id] = onResult;
+        ws.send(JSON.stringify({ id, jsonrpc: '2.0', method, params }));
+    }
+
+    function handleMessage(raw) {
+        let msg;
+        try { msg = JSON.parse(raw); } catch (e) { return; }
+
+        // Response to one of our calls
+        if (msg.id != null && pending[msg.id]) {
+            const handler = pending[msg.id];
+            delete pending[msg.id];
+            if (msg.result) handler(msg.result);
+            return;
+        }
+
+        // Notifications from snapserver
+        switch (msg.method) {
+            case 'Client.OnVolumeChanged': {
+                const room = rooms.find(r => r.id === msg.params.id);
+                if (room) {
+                    room.percent = msg.params.volume.percent;
+                    room.muted = msg.params.volume.muted;
+                    render();
+                }
+                break;
+            }
+            case 'Client.OnConnect':
+            case 'Client.OnDisconnect':
+                // Re-fetch so the room list adds/drops the client
+                refresh();
+                break;
+            case 'Group.OnStreamChanged':
+                for (const room of rooms) {
+                    if (room.groupId === msg.params.id) {
+                        room.stream = msg.params.stream_id;
+                    }
+                }
+                render();
+                break;
+            case 'Client.OnNameChanged':
+            case 'Server.OnUpdate':
+                refresh();
+                break;
+        }
+    }
+
+    function refresh() {
+        call('Server.GetStatus', {}, (result) => {
+            const selId = rooms[selected]?.id;
+            rooms = parseServer(result.server);
+            const idx = rooms.findIndex(r => r.id === selId);
+            selected = idx >= 0 ? idx : 0;
+            render();
+        });
+    }
+
+    function parseServer(server) {
+        streams = (server.streams || []).map(st => st.id);
+        const out = [];
+        for (const group of server.groups || []) {
+            for (const client of group.clients || []) {
+                if (client.connected === false) continue;  // hide offline devices
+                out.push({
+                    id: client.id,
+                    name: client.config?.name || client.host?.name || client.id,
+                    percent: client.config?.volume?.percent ?? 0,
+                    muted: client.config?.volume?.muted ?? false,
+                    connected: client.connected !== false,
+                    groupId: group.id,
+                    stream: group.stream_id,
+                });
+            }
+        }
+        // Stable order: alphabetical by name
+        out.sort((a, b) => a.name.localeCompare(b.name));
+        return out;
+    }
+
+    // ── Volume changes (debounced like the main UI) ──
+
+    function sendVolume(room) {
+        if (sendTimer) clearTimeout(sendTimer);
+        sendTimer = setTimeout(() => {
+            call('Client.SetVolume', {
+                id: room.id,
+                volume: { percent: Math.round(room.percent), muted: room.muted },
+            });
+            sendTimer = null;
+        }, 50);
+    }
+
+    function adjustSelected(direction, speed) {
+        const room = rooms[selected];
+        if (!room || !room.connected) return;
+        // Same feel as the main volume ring (hardware-input.js):
+        // fast spin down snaps to 0, non-linear scaling elsewhere
+        if (direction === -1 && speed > 25) {
+            room.percent = 0;
+        } else {
+            const scale = 1.5 - (room.percent / 100) * 0.9;
+            const step = (speed / 14) * scale;
+            room.percent = Math.max(0, Math.min(100, room.percent + direction * step));
+        }
+        render();
+        sendVolume(room);
+    }
+
+    function toggleMute() {
+        const room = rooms[selected];
+        if (!room || !room.connected) return;
+        room.muted = !room.muted;
+        render();
+        call('Client.SetVolume', {
+            id: room.id,
+            volume: { percent: Math.round(room.percent), muted: room.muted },
+        });
+    }
+
+    function switchStream(delta) {
+        const room = rooms[selected];
+        if (!room || !streams.length) return;
+        const idx = Math.max(0, streams.indexOf(room.stream));
+        const next = streams[(idx + delta + streams.length) % streams.length];
+        // Optimistic: every room in the same group follows its group's stream
+        for (const r of rooms) {
+            if (r.groupId === room.groupId) r.stream = next;
+        }
+        render();
+        call('Group.SetStream', { id: room.groupId, stream_id: next });
+    }
+
+    function moveSelection(delta) {
+        if (!rooms.length) return;
+        selected = Math.max(0, Math.min(rooms.length - 1, selected + delta));
+        render();
+    }
+
+    // Wheel de-sensitising: the nav wheel fires many events per detent,
+    // which made it hard to land on one room. Accumulate wheel "distance"
+    // and only step the selection once enough has built up.
+    const NAV_STEP_THRESHOLD = 30;   // higher = less sensitive
+    let navAccum = 0;
+    let navLastEvent = 0;
+
+    function handleNavWheel(direction, speed) {
+        const now = Date.now();
+        if (now - navLastEvent > 400) navAccum = 0;  // idle — start fresh
+        navLastEvent = now;
+        navAccum += (direction === 'clock' ? 1 : -1) * (speed || 10);
+        while (navAccum >= NAV_STEP_THRESHOLD) {
+            moveSelection(1);
+            navAccum -= NAV_STEP_THRESHOLD;
+        }
+        while (navAccum <= -NAV_STEP_THRESHOLD) {
+            moveSelection(-1);
+            navAccum += NAV_STEP_THRESHOLD;
+        }
+    }
+
+    // ── Rendering ──
+
+    function setStatus(text, isError) {
+        const el = document.getElementById('status');
+        el.textContent = text;
+        el.className = isError ? 'error' : '';
+    }
+
+    function render() {
+        const container = document.getElementById('rooms');
+        if (!rooms.length) {
+            container.innerHTML = '<div style="text-align:center;color:#888;letter-spacing:2px;">NO SNAPCAST CLIENTS FOUND</div>';
+            return;
+        }
+        container.innerHTML = rooms.map((r, i) => `
+            <div class="room ${i === selected ? 'selected' : ''} ${r.muted ? 'muted' : ''} ${r.connected ? '' : 'offline'}" data-idx="${i}">
+                <div class="name">${escapeHtml(r.name)}<span class="stream">${escapeHtml((r.stream || '').replace(/^BeoSound/i, 'BEOSOUND '))}</span></div>
+                <div class="pct">${Math.round(r.percent)}%</div>
+                <div class="bar"><div class="fill" style="width:${r.percent}%"></div></div>
+            </div>
+        `).join('');
+    }
+
+    function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, c => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+        }[c]));
+    }
+
+    // ── Input: postMessage from parent (wheel / buttons / volume ring) ──
+
+    window.addEventListener('message', (event) => {
+        const msg = event.data;
+        if (!msg || !msg.type) return;
+
+        switch (msg.type) {
+            case 'nav':      // navigation wheel — select room (de-sensitised)
+                handleNavWheel(msg.data?.direction, msg.data?.speed);
+                break;
+            case 'volume':   // volume ring — adjust selected room
+                adjustSelected(msg.data?.direction === 'clock' ? 1 : -1,
+                               msg.data?.speed || 10);
+                break;
+            case 'button':   // GO mutes; left/right change the room's source
+                if (msg.button === 'go') toggleMute();
+                else if (msg.button === 'left') switchStream(-1);
+                else if (msg.button === 'right') switchStream(1);
+                break;
+            case 'keyboard': // emulator / dev convenience
+                handleKey(msg.key);
+                break;
+        }
+    });
+
+    // Direct keyboard input (when the page is focused, e.g. in a browser)
+    document.addEventListener('keydown', (e) => handleKey(e.key));
+
+    function handleKey(key) {
+        switch (key) {
+            case 'ArrowUp':    moveSelection(-1); break;
+            case 'ArrowDown':  moveSelection(1); break;
+            case 'ArrowLeft':  adjustSelected(-1, 10); break;
+            case 'ArrowRight': adjustSelected(1, 10); break;
+            case 'Enter':      toggleMute(); break;
+            case '[':          switchStream(-1); break;
+            case ']':          switchStream(1); break;
+        }
+    }
+
+    // Mouse / touch: click a room to select it, click the bar to set volume
+    document.getElementById('rooms').addEventListener('click', (e) => {
+        const roomEl = e.target.closest('.room');
+        if (!roomEl) return;
+        const idx = parseInt(roomEl.dataset.idx, 10);
+        if (idx !== selected) { selected = idx; render(); return; }
+        const bar = roomEl.querySelector('.bar');
+        const rect = bar.getBoundingClientRect();
+        if (e.clientY >= rect.top - 12) {
+            const room = rooms[idx];
+            if (!room || !room.connected) return;
+            room.percent = Math.max(0, Math.min(100,
+                ((e.clientX - rect.left) / rect.width) * 100));
+            render();
+            sendVolume(room);
+        }
+    });
+
+    connect();
+    </script>
+</body>
+</html>
