@@ -187,3 +187,30 @@ sudo systemctl restart beo-router beo-ui
 
 The ring behaviour outside the VOLUME page is unchanged (kitchen client).
 raspberrypi2/3 need nothing — they're discovered via snapserver.
+
+## Phone app (http://beosound.home/)
+
+A touch-first page for phones: room volumes, sources (BS5 Spotify/Radio and
+which stream each room plays), radio browser and system status/restart.
+Lives in `web/mobile/`; plain HTML/CSS/JS, no build step.
+
+nginx on :80 (one worker, LAN-only `192.168.1.0/24`) serves it and proxies
+`/api/*` to the local services, so the phone only talks to one origin:
+
+| Path | Goes to |
+|------|---------|
+| `/api/snap` (WebSocket) | snapserver JSON-RPC `:1780/jsonrpc` (snapserver itself untouched) |
+| `/api/router/` | router `:8770/router/` |
+| `/api/spotify/` | spotify source `:8771` |
+| `/api/radio/` | radio source `:8779` |
+| `/api/input/` | input webhook `:8767` |
+| `/api/player/` | player `:8766/player/` |
+
+Install / update: `sudo ./install/install.sh mobile` (re-run after changing
+`system/etc/nginx/beosound-mobile.conf`; changes under `web/mobile/` need
+nothing — nginx serves them straight from the repo).
+
+DNS: on the UniFi gateway add a local DNS host record
+`beosound.home` → `192.168.1.130`. First visit type `http://beosound.home/`
+in full (browsers treat a bare `.home` as a search), then Add to Home Screen.
+Android: Settings → Private DNS must be Off/Automatic or `.home` won't resolve.
