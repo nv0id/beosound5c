@@ -121,3 +121,6 @@ dd { text-align: right; overflow-wrap: anywhere; }
 }
 #tabbar .ph { font-size: 24px; }
 #tabbar button.on { color: #fff; }
+
+/* ── Sources: room stream picker ── */
+.room-src .label { font-size: 20px; letter-spacing: 1px; }
