@@ -106,6 +106,10 @@ class LocalPlayer(PlayerBase):
                 ], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env)
                 self._active_backend = 'mpv'
                 self._current_playback_state = 'playing'
+                # Stream metadata comes from the source (radio/CD), not from
+                # us — drop the last go-librespot track so /player/media
+                # can't hand the old Spotify album back on a router resync.
+                self._cached_media_data = None
                 self._watcher_task = asyncio.create_task(self._watch_process())
                 await self.trigger_output_on()
                 logger.info("Playing URL via mpv: %s", url)
