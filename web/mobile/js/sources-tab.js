@@ -53,9 +53,11 @@
                 const id = row.dataset.src;
                 list = list.map(s => ({ ...s, active: s.id === id }));   // optimistic
                 renderBs();
-                // Same path as a physical source button: the router skips it if
+                // Activate by source id via the router: it skips a source that's
                 // already playing, wakes the screen and powers the speakers.
-                try { await Beo.postJson('/api/router/event', { action: id, device_type: 'Audio' }); }
+                // (Not /router/event — that goes through the remote's button
+                // map, where RADIO is configured to start Spotify.)
+                try { await Beo.postJson('/api/router/activate', { source: id }); }
                 catch (err) { Beo.setStatus('COULD NOT SWITCH SOURCE', true); }
                 setTimeout(refreshBs, 800);
             });

@@ -782,23 +782,9 @@ class EventRouter:
 
         # 2. Action matches a registered source id or mapped source button?
         source_id = self._source_buttons.get(action, action)
-        source_by_action = self.registry.get(source_id)
-        if source_by_action and source_by_action.state != "gone" and source_by_action.command_url:
-            # Already active and playing — nothing to do
-            if source_by_action == self.registry.active_source and source_by_action.state == "playing":
-                logger.info("-> %s: already active, ignoring", source_id)
-                return
-            logger.info("-> %s: source button%s", source_id,
-                        f" (mapped from {action})" if source_id != action else "")
-            # Wake screen + power on speakers (may be in standby)
-            asyncio.ensure_future(self._wake_screen())
-            if self._volume and self._volume.is_on_cached() is False:
-                asyncio.ensure_future(self._volume.power_on())
-            # Stamp action timestamp — all downstream calls carry this to prevent races
-            action_ts = time.monotonic()
-            self._latest_action_ts = action_ts
-            await self._forward_to_source(
-                source_by_action, {**payload, "action": "activate", "action_ts": action_ts})
+        if source_id != action:
+            logger.info("-> source button %s mapped to %s", action, source_id)
+        if await self.activate_source(source_id, payload):
             return
 
         # 4. Volume keys — handle locally via adapter
@@ -862,6 +848,28 @@ class EventRouter:
         # 6. Everything else → HA
         logger.info("-> HA: %s (%s)", action, payload.get("device_type", ""))
         await self.transport.send_event(payload)
+
+    async def activate_source(self, source_id: str, payload: dict | None = None) -> bool:
+        """Make a source active by its id (source button, phone app).
+        Returns False if there's no such usable source."""
+        source = self.registry.get(source_id)
+        if not source or source.state == "gone" or not source.command_url:
+            return False
+        # Already active and playing — nothing to do
+        if source == self.registry.active_source and source.state == "playing":
+            logger.info("-> %s: already active, ignoring", source_id)
+            return True
+        logger.info("-> %s: activate", source_id)
+        # Wake screen + power on speakers (may be in standby)
+        asyncio.ensure_future(self._wake_screen())
+        if self._volume and self._volume.is_on_cached() is False:
+            asyncio.ensure_future(self._volume.power_on())
+        # Stamp action timestamp — all downstream calls carry this to prevent races
+        action_ts = time.monotonic()
+        self._latest_action_ts = action_ts
+        await self._forward_to_source(
+            source, {**(payload or {}), "action": "activate", "action_ts": action_ts})
+        return True
 
     async def _forward_to_source(self, source: Source, payload: dict):
         """Forward a raw event payload to a source's command endpoint."""
@@ -1095,6 +1103,20 @@ async def handle_event(request: web.Request) -> web.Response:
         return web.json_response({"error": "invalid json"}, status=400)
 
     await router_instance.route_event(payload)
+    return web.json_response({"status": "ok"})
+
+
+async def handle_activate(request: web.Request) -> web.Response:
+    """POST /router/activate {"source": "<id>"} — activate a source by id
+    (bypasses the IR source-button map, which may remap button names)."""
+    try:
+        data = await request.json()
+    except (json.JSONDecodeError, Exception):
+        return web.json_response({"error": "invalid json"}, status=400)
+    router_instance.touch_activity()
+    ok = await router_instance.activate_source(str(data.get("source", "")))
+    if not ok:
+        return web.json_response({"error": "unknown or unavailable source"}, status=404)
     return web.json_response({"status": "ok"})
 
 
@@ -1419,6 +1441,7 @@ def create_app() -> web.Application:
     app = web.Application(middlewares=[cors_middleware])
     app.router.add_post("/router/event", handle_event)
     app.router.add_post("/router/source", handle_source)
+    app.router.add_post("/router/activate", handle_activate)
     app.router.add_get("/router/menu", handle_menu)
     app.router.add_post("/router/view", handle_view)
     app.router.add_post("/router/volume", handle_volume_set)
