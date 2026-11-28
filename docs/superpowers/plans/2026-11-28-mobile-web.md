@@ -16,7 +16,7 @@
 - No new long-running process on the pi except nginx with `worker_processes 1;`.
 - Do not modify `/etc/snapserver.conf`, `web/softarc/*`, `web/js/*`, `web/index.html` or any `services/*` file.
 - All API calls use relative paths under `/api/` (never `localhost`, never a port).
-- nginx: `allow 192.168.1.0/24; deny all;` on the server block.
+- nginx: `allow 192.168.0.0/24; deny all;` on the server block.
 - Pure-logic files end with `if (typeof module !== 'undefined') module.exports = {...};` and attach to `window.Beo` in the browser.
 - Every string from an API rendered into HTML goes through `Beo.esc()`.
 - Branch: `mobile-web`. Commit trailer lines per repo convention.
@@ -154,10 +154,10 @@
 **Files:**
 - Modify: `system/README.md` (new "Phone app (beosound.home)" section: URL, nginx map, install command, UCG DNS step, Android Private DNS gotcha)
 
-- [ ] **Step 1:** Check :80 is free on the pi: `ssh pi1@192.168.1.130 'sudo ss -ltnp | grep ":80 "'` → no output.
+- [ ] **Step 1:** Check :80 is free on the pi: `ssh pi1@192.168.0.130 'sudo ss -ltnp | grep ":80 "'` → no output.
 - [ ] **Step 2:** Deploy: `git push pi mobile-web`, then on the pi `git -C ~/beosound5c checkout mobile-web` (the pi worktree tracks the pushed branch; switch back to `multiroom-volume` to roll back) and `sudo ./install/install.sh mobile`.
 - [ ] **Step 3:** On the pi: `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/` → `200`; `curl -s http://127.0.0.1/api/router/status | head -c 80` → JSON; `free -m` → nginx RSS under 10 MB (`ps -o rss= -C nginx`).
-- [ ] **Step 4 (owner):** UCG → Network → Settings → Routing/DNS (Policy Table on newer firmware) → add host record `beosound.home` → `192.168.1.130`. From the Mac: `dig +short beosound.home` → `192.168.1.130`.
+- [ ] **Step 4 (owner):** UCG → Network → Settings → Routing/DNS (Policy Table on newer firmware) → add host record `beosound.home` → `192.168.0.130`. From the Mac: `dig +short beosound.home` → `192.168.0.130`.
 - [ ] **Step 5 (owner, phones):** iPhone Safari and Android Chrome: open `http://beosound.home/`, check each tab — move a room's volume and watch the BS5 VOLUME page follow; switch a room to AirPlay; activate Spotify then Radio; play a station; open System. Add to home screen on both.
 - [ ] **Step 6:** Check the screen UI is unaffected (menu, VOLUME page, radio on the BS5).
 - [ ] **Step 7:** Update README, commit `docs: phone app setup`, push `mobile-web` to origin when the owner is happy.

@@ -194,7 +194,7 @@ A touch-first page for phones: room volumes, sources (BS5 Spotify/Radio and
 which stream each room plays), radio browser and system status/restart.
 Lives in `web/mobile/`; plain HTML/CSS/JS, no build step.
 
-nginx on :80 (one worker, LAN-only `192.168.1.0/24`) serves it and proxies
+nginx on :80 (one worker, LAN-only `192.168.0.0/24`) serves it and proxies
 `/api/*` to the local services, so the phone only talks to one origin:
 
 | Path | Goes to |
@@ -211,6 +211,6 @@ Install / update: `sudo ./install/install.sh mobile` (re-run after changing
 nothing — nginx serves them straight from the repo).
 
 DNS: on the UniFi gateway add a local DNS host record
-`beosound.home` → `192.168.1.130`. First visit type `http://beosound.home/`
+`beosound.home` → `192.168.0.130`. First visit type `http://beosound.home/`
 in full (browsers treat a bare `.home` as a search), then Add to Home Screen.
 Android: Settings → Private DNS must be Off/Automatic or `.home` won't resolve.

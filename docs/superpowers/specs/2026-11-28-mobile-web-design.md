@@ -17,7 +17,7 @@ snapweb is clunky on a phone and looks nothing like the BS5c. The owner wants a 
 - Anything that can break the screen UI or make the upstream merge harder.
 
 ## Constraints
-- pi1 fixed IP 192.168.1.130 (UCG reservation). Gateway: UniFi UCG — local DNS record `beosound.home` → 192.168.1.130.
+- pi1 fixed IP 192.168.0.130 (UCG reservation). Gateway: UniFi UCG — local DNS record `beosound.home` → 192.168.0.130.
 - Plain HTTP on :80. Android "Private DNS" must be off/automatic for `.home` to resolve.
 - Existing APIs only (all already listening on 0.0.0.0):
   - snapserver JSON-RPC WS `:1780/jsonrpc`
@@ -32,7 +32,7 @@ snapweb is clunky on a phone and looks nothing like the BS5c. The owner wants a 
 2. Make existing screen pages responsive — rejected: risks the kiosk and collides with upstream merge files.
 
 ## Design
-- **nginx** (`worker_processes 1`, ~5 MB) on :80, `allow 192.168.1.0/24; deny all;`. Serves `~/beosound5c/web/mobile/` at `/`, `/assets/` from `web/assets/`, and proxies:
+- **nginx** (`worker_processes 1`, ~5 MB) on :80, `allow 192.168.0.0/24; deny all;`. Serves `~/beosound5c/web/mobile/` at `/`, `/assets/` from `web/assets/`, and proxies:
   `/api/router/`→8770, `/api/spotify/`→8771, `/api/radio/`→8779, `/api/input/`→8767, `/api/player/`→8766, `/api/snap`→1780/jsonrpc (WebSocket upgrade).
   Same-origin, so no CORS or localhost problems.
 - **App**: one `index.html`, one CSS file, small vanilla JS files (no modules, no build). Pure logic (snapcast state parsing, source list building) in files that also `module.exports` so `node --test` can cover them.
