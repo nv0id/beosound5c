@@ -1,0 +1,123 @@
+/* BeoSound 5c phone app — same black / thin-type look as the screen,
+   laid out for portrait and thumbs. */
+* { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+:root {
+    --dim: rgba(255, 255, 255, 0.45);
+    --line: rgba(255, 255, 255, 0.15);
+    --card: rgba(255, 255, 255, 0.06);
+    --accent: #6b9;
+    --warn: #c55;
+    --tabbar: calc(64px + env(safe-area-inset-bottom));
+}
+
+html, body { background: #000; color: #fff; }
+body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-weight: 300;
+    min-height: 100vh;
+    padding: env(safe-area-inset-top) 0 var(--tabbar);
+    -webkit-user-select: none; user-select: none;
+    overscroll-behavior-y: none;
+}
+
+header {
+    display: flex; justify-content: space-between; align-items: baseline;
+    padding: 18px 20px 10px;
+}
+.brand { font-size: 13px; letter-spacing: 4px; color: var(--dim); }
+#status { font-size: 11px; letter-spacing: 1px; color: var(--dim); }
+#status.error { color: var(--warn); }
+
+.tab { padding: 4px 16px 24px; }
+.tab[hidden] { display: none; }
+
+h2 {
+    font-size: 12px; font-weight: 400; letter-spacing: 3px; color: var(--dim);
+    margin: 22px 4px 10px;
+}
+h2:first-child { margin-top: 4px; }
+.empty { text-align: center; color: #888; letter-spacing: 2px; font-size: 13px; padding: 40px 0; }
+
+/* ── Cards / rows ── */
+.card { background: var(--card); border-radius: 10px; padding: 16px 18px; margin-bottom: 10px; }
+.row {
+    display: flex; align-items: center; gap: 14px; width: 100%;
+    min-height: 56px; padding: 10px 18px; margin-bottom: 8px;
+    background: var(--card); border: 0; border-radius: 10px;
+    color: #fff; font: inherit; text-align: left;
+}
+.row .label { flex: 1; font-size: 18px; letter-spacing: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .sub { display: block; font-size: 12px; color: var(--dim); letter-spacing: 1px; margin-top: 2px; }
+.row .ph { font-size: 22px; color: var(--dim); }
+.row img { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; background: #111; }
+.row.active { background: rgba(255, 255, 255, 0.14); }
+.row.active .ph, .row.active .sub { color: var(--accent); }
+.row:active { background: rgba(255, 255, 255, 0.2); }
+
+/* ── Volume ── */
+.room .top { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.room .name { font-size: 24px; letter-spacing: 1px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room .stream { font-size: 11px; letter-spacing: 2px; color: var(--accent); }
+.room .pct { font-size: 24px; font-weight: 200; font-variant-numeric: tabular-nums; min-width: 60px; text-align: right; }
+.room .controls { display: flex; align-items: center; gap: 14px; }
+.room.muted .pct, .room.muted .stream { color: var(--warn); }
+
+.mute {
+    width: 44px; height: 44px; flex: none; border: 0; border-radius: 22px;
+    background: transparent; color: var(--dim); font-size: 22px;
+}
+.room.muted .mute { color: var(--warn); }
+
+input[type=range] {
+    -webkit-appearance: none; appearance: none; flex: 1; height: 44px; background: transparent;
+    --pct: 0%;
+}
+input[type=range]::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 2px;
+    background: linear-gradient(to right, #fff var(--pct), var(--line) var(--pct));
+}
+input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line); }
+input[type=range]::-moz-range-progress { height: 4px; border-radius: 2px; background: #fff; }
+input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 26px; height: 26px; border-radius: 13px;
+    background: #fff; margin-top: -11px; border: 0;
+}
+input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 13px; background: #fff; border: 0; }
+.room.muted input[type=range]::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, var(--warn) var(--pct), var(--line) var(--pct));
+}
+
+/* ── Chips (room streams) ── */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.chip {
+    min-height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid var(--line);
+    background: transparent; color: var(--dim); font: inherit; font-size: 12px; letter-spacing: 2px;
+}
+.chip.on { background: #fff; color: #000; border-color: #fff; }
+
+/* ── System ── */
+dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; font-size: 14px; }
+dt { color: var(--dim); letter-spacing: 1px; font-size: 12px; padding-top: 2px; }
+dd { text-align: right; overflow-wrap: anywhere; }
+.btn {
+    display: block; width: 100%; min-height: 52px; margin-bottom: 10px;
+    border: 1px solid var(--line); border-radius: 10px; background: transparent;
+    color: #fff; font: inherit; font-size: 14px; letter-spacing: 3px;
+}
+.btn.armed { border-color: var(--warn); color: var(--warn); }
+
+/* ── Tab bar ── */
+#tabbar {
+    position: fixed; left: 0; right: 0; bottom: 0; height: var(--tabbar);
+    padding-bottom: env(safe-area-inset-bottom);
+    display: flex; background: rgba(0, 0, 0, 0.92); border-top: 1px solid var(--line);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
+#tabbar button {
+    flex: 1; border: 0; background: transparent; color: var(--dim);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    font: inherit; font-size: 10px; letter-spacing: 2px;
+}
+#tabbar .ph { font-size: 24px; }
+#tabbar button.on { color: #fff; }
